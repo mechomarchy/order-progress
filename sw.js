@@ -1,0 +1,58 @@
+const CACHE_NAME = 'order-progress-v1';
+const ASSETS = [
+  './',
+  './index.html',
+  './pallet-list.html',
+  './styles.css?v=1',
+  './pallet-list.css?v=1',
+  './app.js?v=1',
+  './data.js?v=1',
+  './sync.js?v=1',
+  './order-board-ui.js?v=1',
+  './mixed-pallets-ui.js?v=1',
+  './snapshots-ui.js?v=1',
+  './pallet-list.js?v=1',
+  './manifest.json?v=1',
+  './icons/icon.svg?v=1',
+  './icons/icon-192.png?v=1',
+  './icons/icon-512.png?v=1',
+  './icons/icon-maskable-512.png?v=1',
+  './icons/apple-touch-icon.png?v=1',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      const networkFetch = fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => cached);
+      return cached || networkFetch;
+    })
+  );
+});

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="flexoki-light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AGBS Freezer List — Pallet Count</title>
+  <meta name="theme-color" content="#FFFCF0" id="metaThemeColor" />
+  <script>
+    try {
+      const savedTheme = localStorage.getItem('order-pallets:theme:v1');
+      if (savedTheme === 'flexoki-dark' || savedTheme === 'flexoki-light') {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+        const meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', savedTheme === 'flexoki-dark' ? '#100F0F' : '#FFFCF0');
+      }
+    } catch {}
+  </script>
+  <link rel="manifest" href="./manifest.json?v=1" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=1" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=1" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./pallet-list.css?v=1" />
+</head>
+<body>
+  <header class="toolbar" aria-label="Pallet count print controls">
+    <div class="toolbar-left">
+      <a href="./index.html" class="back-link" title="Back to Order Progress">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        <span>Order Progress</span>
+      </a>
+
+      <div class="order-tabs" role="tablist" aria-label="Switch order">
+        <button type="button" class="order-tab tab-orange" data-order-tab="order1" role="tab">
+          <span>WED</span><span class="tab-date" id="tabDateOrder1"></span>
+        </button>
+        <button type="button" class="order-tab tab-green" data-order-tab="order2" role="tab">
+          <span>THURS</span><span class="tab-date" id="tabDateOrder2"></span>
+        </button>
+        <button type="button" class="order-tab tab-blue" data-order-tab="pfg" role="tab">
+          <span id="tabLabelPfg">PFG</span><span class="tab-date" id="tabDatePfg"></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="toolbar-actions">
+      <span class="sync-badge" id="syncBadge" title="Live sync status">
+        <span class="sync-dot" id="syncDot" aria-hidden="true"></span>
+        <span id="syncText">Syncing…</span>
+      </span>
+      <button type="button" class="btn" id="themeToggleBtn" title="Toggle between Omarchy Flexoki Light and Flexoki Dark">
+        <span class="theme-icon" id="themeIcon" aria-hidden="true"></span>
+        <span id="themeLabel">Flexoki Light</span>
+      </button>
+      <button type="button" class="btn" id="useBoardMixedBtn" hidden title="Fill Mixed Pallets count from the live Mixed Pallets board"></button>
+      <button type="button" class="btn btn-primary" id="printBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        <span>Print Sheet</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="page-wrap">
+    <main class="sheet" aria-label="Printable Pallet Count Sheet">
+      <header class="sheet-header">
+        <div>
+          <h1 class="brand-title">AGBS Freezer List</h1>
+          <div class="customer-line">
+            <span id="customerName">US FOODS</span>
+            <span class="order-subtitle" id="orderSubtitle"></span>
+          </div>
+        </div>
+        <div class="meta-grid">
+          <span class="meta-label">Ship Date:</span>
+          <span class="meta-value" id="shipDateDisplay">—</span>
+          <label class="meta-label" for="orderNumInput">Order #:</label>
+          <input
+            type="text"
+            id="orderNumInput"
+            class="meta-input"
+            placeholder="Enter Order #"
+            title="Pre-filled from board PO #; edits save for this week's ship date"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Order Number"
+          />
+        </div>
+      </header>
+
+      <table class="pallet-table" id="palletTable">
+        <colgroup>
+          <col class="col-item" />
+          <col class="col-qty" />
+          <col class="col-chk" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Whole Pallet</th>
+            <th class="center">Pallets</th>
+            <th>Pulled / Notes</th>
+          </tr>
+        </thead>
+        <tbody id="itemsBody"></tbody>
+        <tfoot>
+          <tr class="mixed-row">
+            <td>Mixed Pallets</td>
+            <td class="mixed-qty-cell">
+              <input
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                id="mixedPalletInput"
+                class="mixed-input"
+                value="0"
+                autocomplete="off"
+                aria-label="Mixed Pallets Count"
+              />
+            </td>
+            <td>
+              <div class="check-cell">
+                <span class="check-box" aria-hidden="true"></span>
+              </div>
+            </td>
+          </tr>
+          <tr class="total-row">
+            <td>Total Pallet Count</td>
+            <td class="total-qty-cell" id="totalCountCell">0</td>
+            <td><span class="total-pending-hint" id="totalHint"></span></td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <footer class="sheet-footer">
+        <span id="skuCountFooter"></span>
+        <span id="sourceFooter">Order Progress — Live Pallet Count</span>
+      </footer>
+    </main>
+  </div>
+
+  <script type="module" src="./pallet-list.js?v=1"></script>
+</body>
+</html>

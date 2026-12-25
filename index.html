@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="flexoki-light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Order Progress</title>
+  <meta name="description" content="Unified bakery Order Board and Mixed Pallets progress tracker in Omarchy Flexoki Light &amp; Dark with split-screen view, rolling 5-snapshot archive, and live sync." />
+  <meta name="theme-color" content="#FFFCF0" id="metaThemeColor" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Order Progress" />
+  <script>
+    // Apply saved Flexoki Light / Dark theme before first paint (zero flash)
+    try {
+      const savedTheme = localStorage.getItem('order-pallets:theme:v1');
+      if (savedTheme === 'flexoki-dark' || savedTheme === 'flexoki-light') {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+        const meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', savedTheme === 'flexoki-dark' ? '#100F0F' : '#FFFCF0');
+      }
+    } catch {}
+  </script>
+  <link rel="manifest" href="./manifest.json?v=1" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=1" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=1" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=1" />
+</head>
+<body>
+  <!-- Omarchy Top Bar: View Mode Switcher | Snapshots | Flexoki Light/Dark | Sync & Lock -->
+  <header class="omarchy-bar" aria-label="Workspace navigation, snapshots, theme, and sync">
+    <div class="bar-group bar-views" role="tablist" aria-label="Workspace view mode">
+      <button type="button" class="bar-btn view-tab" id="viewOrderBtn" data-view-btn="order" role="tab" aria-selected="false" title="Order Board full view (Alt+1)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        <span>Order Board</span>
+      </button>
+      <button type="button" class="bar-btn view-tab is-active" id="viewSplitBtn" data-view-btn="split" role="tab" aria-selected="true" title="Split screen: Order Board on left, Mixed Pallets on right (Alt+2)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+        <span>Split</span>
+      </button>
+      <button type="button" class="bar-btn view-tab" id="viewMixedBtn" data-view-btn="mixed" role="tab" aria-selected="false" title="Mixed Pallets full view (Alt+3)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+        <span>Mixed Pallets</span>
+      </button>
+    </div>
+
+    <div class="bar-group bar-actions">
+      <!-- Snapshot Capture + 5-Slot Snapshot Catalog Viewer -->
+      <div class="snapshot-controls" role="group" aria-label="Board snapshots">
+        <button type="button" class="bar-btn snap-take-btn" id="takeSnapshotBtn" title="Capture a point-in-time snapshot of both boards (keeps 5 most recent)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span>+ Snapshot</span>
+        </button>
+        <button type="button" class="bar-btn snap-open-btn" id="openSnapshotsBtn" title="View up to 5 most recent snapshots (read-only viewer)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>Snapshots</span>
+          <span class="snap-count-badge" id="snapshotCountBadge">0</span>
+        </button>
+      </div>
+
+      <!-- Flexoki Light / Flexoki Dark Theme Toggle -->
+      <button type="button" class="bar-btn theme-toggle-btn" id="themeToggleBtn" title="Toggle between Omarchy Flexoki Light and Flexoki Dark">
+        <span class="theme-icon" id="themeIcon" aria-hidden="true"></span>
+        <span id="themeLabel">Flexoki Light</span>
+      </button>
+
+      <!-- Live Multi-Device Sync Pill -->
+      <button type="button" class="bar-btn sync-pill" id="syncPillBtn" title="Live multi-device sync settings">
+        <span class="sync-dot" id="syncDot" aria-hidden="true"></span>
+        <span id="syncLabel">Sync</span>
+      </button>
+
+      <!-- Read-Only / Edit Mode Lock Toggle -->
+      <button type="button" class="bar-btn lock-pill" id="lockPillBtn" title="View-only mode — click to unlock editing">
+        <span id="lockIcon" aria-hidden="true"></span>
+        <span id="lockLabel">View</span>
+      </button>
+
+      <!-- Install PWA Button -->
+      <button type="button" class="bar-btn install-btn" id="installAppBtn" hidden title="Install Order Progress as an app">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>Install</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Tiled Hyprland-Style Workspace: Order Board (Left) + Mixed Pallets (Right) -->
+  <main class="workspace-grid" id="workspaceGrid" data-view="split">
+    <!-- LEFT WINDOW PANE: ORDER BOARD -->
+    <section class="workspace-pane is-focused-pane" id="orderPane" aria-label="Order Board">
+      <div class="pane-topbar">
+        <div class="pane-title-tag" title="Order Board window">
+          <span class="pane-indicator indicator-blue" aria-hidden="true"></span>
+          <span class="pane-path">order-board</span>
+        </div>
+
+        <div class="filter-pills" id="obFilterPills" role="group" aria-label="Order Board filter">
+          <button type="button" class="ctrl-btn active" data-ob-filter="all">All</button>
+          <button type="button" class="ctrl-btn" data-ob-filter="open">Open</button>
+        </div>
+
+        <div class="order-chips" aria-label="Weekly orders">
+          <!-- WED (Orange) -->
+          <div class="order-chip chip-orange" id="obOrderChip1" data-ob-order-filter="order1" title="Click WED to filter to Wednesday's order">
+            <button type="button" class="chip-label-btn ink-orange" data-ob-filter-btn="order1" title="Highlight Wednesday's order">WED</button>
+            <input type="text" class="chip-input chip-date ink-orange" id="obOrder1Ship" aria-label="Wednesday Ship Date" placeholder="Ship" autocomplete="off" spellcheck="false" />
+            <span class="chip-sep" aria-hidden="true">PO</span>
+            <input type="text" class="chip-input chip-po ink-orange" id="obOrder1Po" aria-label="Wednesday PO Number" placeholder="PO #" autocomplete="off" spellcheck="false" />
+            <a href="./pallet-list.html?order=order1" class="chip-icon-btn ink-orange" title="Open printable WED pallet count list" aria-label="Open printable WED pallet count list">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            </a>
+            <button type="button" class="chip-icon-btn chip-clear-btn" data-ob-clear-order="order1" title="Clear WED pallet numbers for a new week" aria-label="Clear WED pallet numbers">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+            </button>
+          </div>
+
+          <!-- THURS (Green) -->
+          <div class="order-chip chip-green" id="obOrderChip2" data-ob-order-filter="order2" title="Click THURS to filter to Thursday's order">
+            <button type="button" class="chip-label-btn ink-green" data-ob-filter-btn="order2" title="Highlight Thursday's order">THURS</button>
+            <input type="text" class="chip-input chip-date ink-green" id="obOrder2Ship" aria-label="Thursday Ship Date" placeholder="Ship" autocomplete="off" spellcheck="false" />
+            <span class="chip-sep" aria-hidden="true">PO</span>
+            <input type="text" class="chip-input chip-po ink-green" id="obOrder2Po" aria-label="Thursday PO Number" placeholder="PO #" autocomplete="off" spellcheck="false" />
+            <a href="./pallet-list.html?order=order2" class="chip-icon-btn ink-green" title="Open printable THURS pallet count list" aria-label="Open printable THURS pallet count list">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            </a>
+            <button type="button" class="chip-icon-btn chip-clear-btn" data-ob-clear-order="order2" title="Clear THURS pallet numbers for a new week" aria-label="Clear THURS pallet numbers">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+            </button>
+          </div>
+
+          <!-- PFG / Separate Customer (Blue) -->
+          <div class="order-chip chip-blue" id="obOrderChipPfg" data-ob-order-filter="pfg" title="Click PFG to filter to PFG's order">
+            <button type="button" class="chip-label-btn ink-blue" id="obPfgChipLabel" data-ob-filter-btn="pfg" title="Highlight PFG order">PFG</button>
+            <input type="text" class="chip-input chip-date ink-blue" id="obPfgShip" aria-label="PFG Ship Date" placeholder="Date" autocomplete="off" spellcheck="false" />
+            <a href="./pallet-list.html?order=pfg" class="chip-icon-btn ink-blue" title="Open printable PFG pallet count list" aria-label="Open printable PFG pallet count list">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            </a>
+            <button type="button" class="chip-icon-btn chip-clear-btn" data-ob-clear-order="pfg" title="Clear PFG pallet numbers for a new week" aria-label="Clear PFG pallet numbers">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane-body">
+        <div class="ob-board-columns">
+          <div class="ob-board-col" id="obLeftColumn"></div>
+          <div class="ob-board-col" id="obRightColumn"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT WINDOW PANE: MIXED PALLETS -->
+    <section class="workspace-pane" id="mixedPane" aria-label="Mixed Pallets">
+      <div class="pane-topbar">
+        <div class="pane-title-tag" title="Mixed Pallets window">
+          <span class="pane-indicator indicator-green" aria-hidden="true"></span>
+          <span class="pane-path">mixed-pallets</span>
+        </div>
+
+        <div class="filter-pills" id="mpFilterPills" role="group" aria-label="Mixed Pallets filter">
+          <button type="button" class="ctrl-btn active" data-mp-filter="all">All</button>
+          <button type="button" class="ctrl-btn" data-mp-filter="open">Open</button>
+        </div>
+
+        <div class="order-chip chip-green mp-order-chip" aria-label="Mixed Pallets shipment information">
+          <span class="chip-sep" aria-hidden="true">SHIP</span>
+          <input type="text" class="chip-input chip-date ink-green" id="mpShipDateInput" aria-label="Mixed Pallets Ship Date" placeholder="Date" autocomplete="off" spellcheck="false" />
+          <span class="chip-sep" aria-hidden="true">ORD #</span>
+          <input type="text" class="chip-input chip-order ink-green" id="mpOrderNumInput" aria-label="Mixed Pallets Order Number" placeholder="Order #" autocomplete="off" spellcheck="false" />
+          <button type="button" class="chip-icon-btn chip-clear-btn" id="mpClearOrderBtn" title="Roll over On Hand for next week (or clear entire list)" aria-label="Clear Mixed Pallets list or counts">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="pane-body">
+        <div class="mp-board-columns">
+          <section class="mp-col-card" id="mpLeftCard" aria-label="Mixed Pallets left column"></section>
+          <section class="mp-col-card" id="mpRightCard" aria-label="Mixed Pallets right column"></section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- READ-ONLY SNAPSHOT CATALOG & VIEWER OVERLAY (Never populates live front page!) -->
+  <div class="snapshot-backdrop" id="snapshotBackdrop" hidden></div>
+  <aside class="snapshot-modal" id="snapshotModal" role="dialog" aria-modal="true" aria-labelledby="snapshotModalTitle" hidden>
+    <header class="snapshot-modal-header">
+      <div class="snapshot-title-group">
+        <span class="snapshot-archive-badge">READ-ONLY SNAPSHOT VIEWER</span>
+        <h2 class="snapshot-modal-title" id="snapshotModalTitle">Recent Snapshots (Latest 5)</h2>
+        <span class="snapshot-live-guard">Live boards stay untouched underneath</span>
+      </div>
+      <div class="snapshot-header-actions">
+        <button type="button" class="bar-btn snap-modal-capture-btn" id="modalTakeSnapshotBtn" title="Capture a fresh snapshot right now">
+          + Capture Current State
+        </button>
+        <button type="button" class="bar-btn snap-close-btn" id="closeSnapshotModalBtn" aria-label="Close snapshot viewer">
+          &times; Close
+        </button>
+      </div>
+    </header>
+
+    <!-- 5-Slot Catalog Selector Rail (Most recent first; older than 5 automatically cycled out) -->
+    <div class="snapshot-catalog-rail" id="snapshotCatalogRail" role="listbox" aria-label="5 most recent snapshots"></div>
+
+    <!-- Snapshot Inspector Controls (View & Filter within the selected read-only snapshot) -->
+    <div class="snapshot-inspector-bar" id="snapshotInspectorBar" hidden>
+      <div class="snapshot-selected-meta" id="snapshotSelectedMeta"></div>
+      <div class="snapshot-inspector-controls">
+        <div class="filter-pills" id="snapViewPills" role="group" aria-label="Snapshot view mode">
+          <button type="button" class="ctrl-btn" data-snap-view="order">Order Board</button>
+          <button type="button" class="ctrl-btn active" data-snap-view="split">Split</button>
+          <button type="button" class="ctrl-btn" data-snap-view="mixed">Mixed Pallets</button>
+        </div>
+        <div class="filter-pills" id="snapFilterPills" role="group" aria-label="Snapshot item filter">
+          <button type="button" class="ctrl-btn active" data-snap-filter="all">All</button>
+          <button type="button" class="ctrl-btn" data-snap-filter="open">Open</button>
+          <button type="button" class="ctrl-btn ink-orange" data-snap-filter="order1">WED</button>
+          <button type="button" class="ctrl-btn ink-green" data-snap-filter="order2">THURS</button>
+          <button type="button" class="ctrl-btn ink-blue" data-snap-filter="pfg">PFG</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Read-Only Rendered Snapshot Canvas -->
+    <div class="snapshot-viewport" id="snapshotViewport"></div>
+  </aside>
+
+  <!-- Anchored Popover Backdrop & Panel -->
+  <div class="popover-backdrop" id="popoverBackdrop" hidden></div>
+  <div class="popover" id="popover" role="dialog" aria-modal="true" hidden></div>
+
+  <!-- Subtle Toast Notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./app.js?v=1"></script>
+</body>
+</html>
