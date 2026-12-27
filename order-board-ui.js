@@ -8,11 +8,11 @@ import {
   normalizeObCategory,
   normalizeObItem,
   uid,
-} from './data.js?v=5';
+} from './data.js?v=6';
 import {
   getDefaultOrderSlotForItem,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=5';
+} from './po-sort.js?v=6';
 
 // ---------- Shared SVG Builders ----------
 export function createTallySvg(count) {
@@ -306,7 +306,7 @@ export function createOrderBoardController(ctx) {
     if (document.activeElement !== order2PoInput) order2PoInput.value = state.orders.order2.poNumber;
     if (pfgDayInput) {
       if (document.activeElement !== pfgDayInput) pfgDayInput.value = dayPfg;
-      pfgDayInput.hidden = !unlocked && !dayPfg;
+      pfgDayInput.hidden = false;
     }
 
     const pfgCat = state.categories.find((c) => c.isPfg);
@@ -480,13 +480,18 @@ export function createOrderBoardController(ctx) {
       activeItems.length === 0 || isCategoryInactivePrefTrue(cat.id) || isEditingInactiveHere;
 
     if (activeItems.length > 0 && inactiveItems.length > 0) {
+      const withStockCount = inactiveItems.filter(
+        ({ item: it }) => (it.freezerCases !== null && it.freezerCases > 0) || it.freezerPartial
+      ).length;
+      const stockSuffix = withStockCount > 0 ? ` (${withStockCount} in freezer)` : '';
+
       const inactPill = document.createElement('button');
       inactPill.type = 'button';
       inactPill.className = `cat-inactive-pill ${showInactive ? 'is-shown' : ''}`;
       inactPill.setAttribute('aria-pressed', String(showInactive));
       inactPill.title = showInactive
         ? `Hide ${inactiveItems.length} inactive item${inactiveItems.length === 1 ? '' : 's'} in ${cat.title}`
-        : `Show ${inactiveItems.length} inactive item${inactiveItems.length === 1 ? '' : 's'} in ${cat.title}`;
+        : `Show ${inactiveItems.length} inactive item${inactiveItems.length === 1 ? '' : 's'} in ${cat.title}${stockSuffix}`;
       inactPill.textContent = `Inactive (${inactiveItems.length})`;
       inactPill.addEventListener('click', () => {
         setCategoryInactiveVisible(cat.id, !showInactive);
@@ -541,33 +546,6 @@ export function createOrderBoardController(ctx) {
     }
     section.appendChild(listEl);
 
-    if (activeItems.length > 0 && inactiveItems.length > 0) {
-      const withStockCount = inactiveItems.filter(
-        ({ item: it }) => (it.freezerCases !== null && it.freezerCases > 0) || it.freezerPartial
-      ).length;
-
-      const toggleBar = document.createElement('button');
-      toggleBar.type = 'button';
-      toggleBar.className = `ob-inactive-divider-btn ${showInactive ? 'is-expanded' : ''}`;
-      toggleBar.setAttribute('aria-expanded', String(showInactive));
-      const arrow = showInactive ? '▾ Hide' : '▸ Show';
-      const leftSpan = document.createElement('span');
-      leftSpan.textContent = `${arrow} ${inactiveItems.length} inactive`;
-      toggleBar.appendChild(leftSpan);
-
-      if (!showInactive && withStockCount > 0) {
-        const stockSpan = document.createElement('span');
-        stockSpan.className = 'ob-inactive-stock-hint';
-        stockSpan.textContent = `${withStockCount} in freezer`;
-        toggleBar.appendChild(stockSpan);
-      }
-
-      toggleBar.addEventListener('click', () => {
-        setCategoryInactiveVisible(cat.id, !showInactive);
-      });
-      section.appendChild(toggleBar);
-    }
-
     if (showInactive && inactiveItems.length > 0) {
       const targetContainer = activeItems.length === 0 ? listEl : document.createElement('div');
       if (activeItems.length > 0) {
@@ -600,6 +578,13 @@ export function createOrderBoardController(ctx) {
           standardPallets: 1,
           useCaseCounts: false,
           caseCounts: [],
+          pinnedRank:
+            Math.max(
+              0,
+              ...(getState().items[cat.id] || [])
+                .map((i) => Number(i.pinnedRank))
+                .filter((n) => Number.isFinite(n))
+            ) + 10,
         },
         cat.id,
         cat.isPfg
@@ -1588,10 +1573,14 @@ export function createOrderBoardController(ctx) {
       popoverEl.querySelector('[data-delete-item]').addEventListener('click', () => {
         const removedName = item.name || 'item';
         ctx.closePopover();
-        ctx.mutateOb(() => {
-          const s = getState();
-          s.items[catId] = s.items[catId].filter((i) => i.id !== itemId);
-        }, `Deleted "${removedName}"`);
+        if (ctx.deleteCatalogItem) {
+          ctx.deleteCatalogItem('ob', catId, itemId, removedName);
+        } else {
+          ctx.mutateOb(() => {
+            const s = getState();
+            s.items[catId] = s.items[catId].filter((i) => i.id !== itemId);
+          }, `Deleted "${removedName}"`);
+        }
       });
 
       const saveAndClose = () => {
@@ -1960,13 +1949,16 @@ export function createOrderBoardController(ctx) {
             s.orders[slot].poNumber = '';
           } else if (slot === 'pfg') {
             s.orders.pfg.shipDate = '';
-            s.orders.pfg.dayLabel = '';
+            s.orders.pfg.dayLabel = 'TUES';
             for (const cat of s.categories) {
               if (cat.isPfg) cat.shipDate = '';
             }
           }
         }
       }, `Cleared ${matchingItems} item${matchingItems === 1 ? '' : 's'} from ${orderTitle}`);
+      if (clearHeader && slot === 'order2' && ctx.updateLinkedOrder2Header) {
+        ctx.updateLinkedOrder2Header({ shipDate: '', poNumber: '' });
+      }
     });
 
     popoverEl.onkeydown = (e) => {
@@ -2151,16 +2143,16 @@ export function createOrderBoardController(ctx) {
         if (it.orderSlot === 'order2') return { text: day2, colorClass: 'tag-green' };
         return { text: pfgTitle, colorClass: 'tag-blue' };
       },
-      onSaveOrder: (orderedIds, { resetToFactory = false } = {}) => {
+      onSaveOrder: (orderedIds) => {
         const rankById = new Map(orderedIds.map((id, idx) => [id, (idx + 1) * 10]));
         ctx.mutateOb(() => {
           const s = getState();
           const curList = s.items[catId] || [];
           for (const it of curList) {
-            it.pinnedRank = resetToFactory ? null : (rankById.get(it.id) ?? it.pinnedRank);
+            if (rankById.has(it.id)) it.pinnedRank = rankById.get(it.id);
           }
           s.items[catId] = sortObCategoryItemsByPo(curList, getCategory(catId), itemHasOrderSpec);
-        }, resetToFactory ? `Reset ${cat.title} to PO sort guide` : `Saved default sort for ${cat.title}`);
+        }, `Saved default sort for ${cat.title}`);
         if (ctx.reSortObCategoryAllWeeks) ctx.reSortObCategoryAllWeeks(catId);
       },
     });
@@ -2297,12 +2289,31 @@ export function createOrderBoardController(ctx) {
     inputEl.addEventListener('focus', () => {
       before = getState().orders[orderKey][fieldKey];
     });
+    inputEl.addEventListener('input', () => {
+      if (!isUnlocked()) return;
+      if (orderKey === 'order2' && ctx.previewLinkedOrder2Header) {
+        ctx.previewLinkedOrder2Header({
+          source: 'ob',
+          ...(fieldKey === 'shipDate'
+            ? { shipDate: inputEl.value }
+            : { poNumber: inputEl.value }),
+        });
+      }
+    });
     inputEl.addEventListener('change', () => {
       if (!isUnlocked()) {
         inputEl.value = getState().orders[orderKey][fieldKey];
         return;
       }
       const val = inputEl.value.trim();
+      if (orderKey === 'order2' && ctx.updateLinkedOrder2Header) {
+        if (val !== before) {
+          ctx.updateLinkedOrder2Header(
+            fieldKey === 'shipDate' ? { shipDate: val } : { poNumber: val }
+          );
+        }
+        return;
+      }
       if (val !== before) {
         ctx.mutateOb(() => {
           getState().orders[orderKey][fieldKey] = val;
@@ -2347,7 +2358,7 @@ export function createOrderBoardController(ctx) {
 
   bindDayLabelInput(order1DayInput, 'order1', 'WED');
   bindDayLabelInput(order2DayInput, 'order2', 'THURS');
-  bindDayLabelInput(pfgDayInput, 'pfg', '');
+  bindDayLabelInput(pfgDayInput, 'pfg', 'TUES');
   bindHeaderInput(order1ShipInput, 'order1', 'shipDate');
   bindHeaderInput(order1PoInput, 'order1', 'poNumber');
   bindHeaderInput(order2ShipInput, 'order2', 'shipDate');
@@ -2387,7 +2398,7 @@ export function createOrderBoardController(ctx) {
             itemHasOrderSpec
           );
         }
-      }, 'Restored PO sort order on Order Board');
+      }, 'Restored default sort order on Order Board');
     });
   }
 

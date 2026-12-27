@@ -2,6 +2,15 @@
 // UNIFIED DATA MODEL: ORDER BOARD + MIXED PALLETS + MULTI-WEEK + 5-SLOT SNAPSHOTS
 // ==========================================================================
 
+import {
+  UNKNOWN_PO_RANK,
+  getDefaultMasterRank,
+  isMpItemActive,
+  isMpRowBlank,
+  sortMixedPalletsByPo,
+  sortObCategoryItemsByPo,
+} from './po-sort.js?v=6';
+
 export const DEFAULT_EDIT_PIN = '5313';
 export const TARGET_LEFT_ROWS = 11;
 export const MAX_SNAPSHOTS = 5;
@@ -64,7 +73,7 @@ export function createDefaultObState() {
     orders: {
       order1: { label: 'Order 1', dayLabel: 'WED', shipDate: '12/9', poNumber: '5313', color: 'orange' },
       order2: { label: 'Order 2', dayLabel: 'THURS', shipDate: '12/10', poNumber: '4093', color: 'green' },
-      pfg: { label: 'PFG', dayLabel: '', shipDate: '12-8', poNumber: '', color: 'blue' },
+      pfg: { label: 'PFG', dayLabel: 'TUES', shipDate: '12-8', poNumber: '', color: 'blue' },
     },
     items: {
       breads: [
@@ -202,13 +211,64 @@ export function getOrderDayLabel(obState, slot) {
     return raw || 'THURS';
   }
   if (slot === 'pfg') {
-    return String(obState?.orders?.pfg?.dayLabel ?? '').trim();
+    const raw = String(obState?.orders?.pfg?.dayLabel ?? '').trim();
+    return raw || 'TUES';
   }
   return '';
 }
 
+function obItemHasOrderSpec(item) {
+  return (
+    Boolean(item?.orderSlot) &&
+    (Boolean(item?.useStandardPallets) ||
+      (Boolean(item?.useCaseCounts) && Array.isArray(item?.caseCounts) && item.caseCounts.length > 0))
+  );
+}
+
+/**
+ * Ensures every non-blank item in a list owns an explicit `pinnedRank` on the board itself:
+ * - If the list already has user-owned `pinnedRank`s, any newly added item gets `maxRank + 10`
+ *   (appended cleanly at the bottom until placed in the Sort Organizer — never reverting to a built-in list).
+ * - If a legacy list has zero `pinnedRank`s yet, stamps each item's current rank permanently once.
+ */
+function ensureDefaultSortRanks(items, category = null) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  const nonBlanks = items.filter((it) => it && !isMpRowBlank(it));
+  if (nonBlanks.length === 0) return;
+
+  const withRank = nonBlanks.filter((it) => Number.isFinite(it.pinnedRank));
+  if (withRank.length > 0) {
+    let maxRank = Math.max(0, ...withRank.map((it) => Number(it.pinnedRank)));
+    for (const it of nonBlanks) {
+      if (!Number.isFinite(it.pinnedRank)) {
+        maxRank += 10;
+        it.pinnedRank = maxRank;
+      }
+    }
+    return;
+  }
+
+  const ranked = nonBlanks
+    .map((it, idx) => {
+      const base = getDefaultMasterRank(it, category);
+      return {
+        it,
+        idx,
+        rank: base !== UNKNOWN_PO_RANK ? base : 1000 + idx * 10,
+      };
+    })
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx);
+
+  ranked.forEach((entry, pos) => {
+    entry.it.pinnedRank = (pos + 1) * 10;
+  });
+}
+
 export function normalizeObState(parsed) {
   const base = createDefaultObState();
+  for (const cat of base.categories) {
+    ensureDefaultSortRanks(base.items[cat.id], cat);
+  }
   if (!parsed || typeof parsed !== 'object') return base;
 
   const orders = {
@@ -232,9 +292,9 @@ export function normalizeObState(parsed) {
       ...base.orders.pfg,
       ...(parsed.orders?.pfg || {}),
       dayLabel:
-        typeof parsed.orders?.pfg?.dayLabel === 'string'
+        typeof parsed.orders?.pfg?.dayLabel === 'string' && parsed.orders.pfg.dayLabel.trim()
           ? parsed.orders.pfg.dayLabel.trim()
-          : '',
+          : 'TUES',
     },
   };
 
@@ -254,6 +314,7 @@ export function normalizeObState(parsed) {
         ? base.items[cat.id] || []
         : [];
     items[cat.id] = list.map((item) => normalizeObItem(item, cat.id, cat.isPfg));
+    ensureDefaultSortRanks(items[cat.id], cat);
   }
 
   const editPin =
@@ -268,10 +329,10 @@ export function loadObState() {
   try {
     const key = scopedKey(OB_STORAGE_PREFIX);
     const raw = localStorage.getItem(key) || (!getActiveNamespace() ? localStorage.getItem(LEGACY_OB_KEY) : null);
-    if (!raw) return createDefaultObState();
+    if (!raw) return normalizeObState(null);
     return normalizeObState(JSON.parse(raw));
   } catch {
-    return createDefaultObState();
+    return normalizeObState(null);
   }
 }
 
@@ -398,6 +459,7 @@ export function normalizeMpItem(raw) {
 
 export function normalizeMpState(parsed) {
   const base = createDefaultMpState();
+  ensureDefaultSortRanks([...base.columns.left, ...base.columns.right], null);
   if (!parsed || typeof parsed !== 'object') return base;
 
   const hasSavedShape =
@@ -418,15 +480,16 @@ export function normalizeMpState(parsed) {
       ? parsed.editPin.trim()
       : DEFAULT_EDIT_PIN;
 
+  const left = leftRaw.map((item) => normalizeMpItem(item));
+  const right = rightRaw.map((item) => normalizeMpItem(item));
+  ensureDefaultSortRanks([...left, ...right], null);
+
   return {
     version: 3,
     editPin,
     shipDate: typeof parsed.shipDate === 'string' ? parsed.shipDate : base.shipDate,
     orderNumber: typeof parsed.orderNumber === 'string' ? parsed.orderNumber : base.orderNumber,
-    columns: {
-      left: leftRaw.map((item) => normalizeMpItem(item)),
-      right: rightRaw.map((item) => normalizeMpItem(item)),
-    },
+    columns: { left, right },
   };
 }
 
@@ -434,10 +497,10 @@ export function loadMpState() {
   try {
     const key = scopedKey(MP_STORAGE_PREFIX);
     const raw = localStorage.getItem(key) || (!getActiveNamespace() ? localStorage.getItem(LEGACY_MP_KEY) : null);
-    if (!raw) return createDefaultMpState();
+    if (!raw) return normalizeMpState(null);
     return normalizeMpState(JSON.parse(raw));
   } catch {
-    return createDefaultMpState();
+    return normalizeMpState(null);
   }
 }
 
@@ -532,7 +595,7 @@ export function createUpcomingWeekEntry(templateObState, templateMpState, { labe
 
   const nextWedDate = advanceShipDateOneWeek(srcOb.orders.order1.shipDate);
   const nextThuDate = advanceShipDateOneWeek(srcOb.orders.order2.shipDate);
-  const nextMpDate = advanceShipDateOneWeek(srcMp.shipDate) || nextThuDate;
+  const nextMpDate = nextThuDate || advanceShipDateOneWeek(srcMp.shipDate);
 
   // Check if PFG has any still-open items on This Week; if open, preserve PFG into Next Week
   let hasOpenPfg = false;
@@ -554,7 +617,7 @@ export function createUpcomingWeekEntry(templateObState, templateMpState, { labe
   const preservedPfgDate = hasOpenPfg
     ? srcOb.categories.find((c) => c.isPfg)?.shipDate || srcOb.orders.pfg.shipDate
     : '';
-  const preservedPfgDay = hasOpenPfg ? srcOb.orders.pfg.dayLabel || '' : '';
+  const preservedPfgDay = hasOpenPfg ? srcOb.orders.pfg.dayLabel || 'TUES' : 'TUES';
 
   const nextCategories = srcOb.categories.map((c) => ({
     ...c,
@@ -603,6 +666,14 @@ export function createUpcomingWeekEntry(templateObState, templateMpState, { labe
     items: nextObItems,
   });
 
+  for (const cat of nextOb.categories) {
+    nextOb.items[cat.id] = sortObCategoryItemsByPo(
+      nextOb.items[cat.id] || [],
+      cat,
+      obItemHasOrderSpec
+    );
+  }
+
   const mapMpCol = (list) =>
     (list || [])
       .filter((it) => String(it.name || '').trim())
@@ -630,6 +701,9 @@ export function createUpcomingWeekEntry(templateObState, templateMpState, { labe
       right: mapMpCol(srcMp.columns.right),
     },
   });
+  const sortedMp = sortMixedPalletsByPo(nextMp);
+  nextMp.columns.left = sortedMp.left;
+  nextMp.columns.right = sortedMp.right;
 
   return {
     id: uid('week'),
@@ -637,6 +711,8 @@ export function createUpcomingWeekEntry(templateObState, templateMpState, { labe
     label: String(label || '').trim().slice(0, 40),
     orderBoard: nextOb,
     mixedPallets: nextMp,
+    removedObKeys: [],
+    removedMpKeys: [],
   };
 }
 
@@ -847,9 +923,26 @@ export function syncUpcomingWeeksInventory(currentOb, currentMp, store) {
   let prevOb = currentOb;
   let prevMp = currentMp;
 
+  const cleanKey = (name) => String(name || '').trim().toLowerCase();
+
   for (const week of store.weeks) {
-    // 1. Sync Order Board Freezer counts & new catalog products
+    const removedObSet = new Set(Array.isArray(week.removedObKeys) ? week.removedObKeys : []);
+    const removedMpSet = new Set(Array.isArray(week.removedMpKeys) ? week.removedMpKeys : []);
+
+    // 1. Sync Order Board Freezer counts, Default Sort ranks, additions & deletions!
     const nextOb = week.orderBoard;
+
+    // Prune deleted categories from upcoming week unless they already hold active orders
+    const prevCatIds = new Set((prevOb.categories || []).map((c) => c.id));
+    const beforeCatLen = (nextOb.categories || []).length;
+    nextOb.categories = (nextOb.categories || []).filter((c) => {
+      if (prevCatIds.has(c.id)) return true;
+      const hasActive = (nextOb.items?.[c.id] || []).some((it) => obItemHasOrderSpec(it));
+      if (!hasActive) delete nextOb.items[c.id];
+      return hasActive;
+    });
+    if (nextOb.categories.length !== beforeCatLen) changed = true;
+
     for (const prevCat of prevOb.categories || []) {
       let targetCat = nextOb.categories.find((c) => c.id === prevCat.id);
       if (!targetCat) {
@@ -858,13 +951,58 @@ export function syncUpcomingWeeksInventory(currentOb, currentMp, store) {
         nextOb.items[targetCat.id] = [];
         changed = true;
       }
-      const targetList = nextOb.items[targetCat.id] || (nextOb.items[targetCat.id] = []);
-      for (const prevItem of prevOb.items?.[prevCat.id] || []) {
-        const cleanPrevName = String(prevItem.name || '').trim().toLowerCase();
+
+      const prevItems = prevOb.items?.[prevCat.id] || [];
+      const prevKeySet = new Set();
+      for (const pIt of prevItems) {
+        if (pIt?.id) prevKeySet.add(pIt.id);
+        const pk = cleanKey(pIt?.name);
+        if (pk) prevKeySet.add(`name:${pk}`);
+      }
+
+      let targetList = nextOb.items[targetCat.id] || (nextOb.items[targetCat.id] = []);
+      let catNeedsSort = false;
+
+      // Prune items deleted on This Week (unless already actively ordered on Next Week) + deduplicate
+      const seenObKeys = new Set();
+      const prunedTargetList = [];
+      for (const it of targetList) {
+        const nm = cleanKey(it?.name);
+        if (!nm) {
+          prunedTargetList.push(it);
+          continue;
+        }
+        const activeHere = obItemHasOrderSpec(it);
+        const existsInPrev = prevKeySet.has(it.id) || prevKeySet.has(`name:${nm}`);
+        const isDuplicate = seenObKeys.has(it.id) || seenObKeys.has(`name:${nm}`);
+        if (isDuplicate && !activeHere) {
+          changed = true;
+          catNeedsSort = true;
+          continue;
+        }
+        if (!existsInPrev && !activeHere) {
+          changed = true;
+          catNeedsSort = true;
+          continue;
+        }
+        seenObKeys.add(it.id);
+        seenObKeys.add(`name:${nm}`);
+        prunedTargetList.push(it);
+      }
+      if (prunedTargetList.length !== targetList.length) {
+        nextOb.items[targetCat.id] = prunedTargetList;
+        targetList = prunedTargetList;
+      }
+
+      for (const prevItem of prevItems) {
+        const cleanPrevName = cleanKey(prevItem.name);
         if (!cleanPrevName) continue;
+        if (removedObSet.has(prevItem.id) || removedObSet.has(`name:${cleanPrevName}`)) {
+          continue;
+        }
         let match =
           targetList.find((i) => i.id === prevItem.id) ||
-          targetList.find((i) => String(i.name || '').trim().toLowerCase() === cleanPrevName);
+          targetList.find((i) => cleanKey(i.name) === cleanPrevName);
         if (!match) {
           targetList.push(
             normalizeObItem(
@@ -874,16 +1012,19 @@ export function syncUpcomingWeeksInventory(currentOb, currentMp, store) {
                 freezerCases: prevItem.freezerCases,
                 freezerPartial: prevItem.freezerPartial,
                 orderSlot: null,
+                pinnedRank: prevItem.pinnedRank ?? null,
               },
               targetCat.id,
               targetCat.isPfg
             )
           );
           changed = true;
+          catNeedsSort = true;
         } else {
           if ((match.pinnedRank ?? null) !== (prevItem.pinnedRank ?? null)) {
             match.pinnedRank = prevItem.pinnedRank ?? null;
             changed = true;
+            catNeedsSort = true;
           }
           if (!match.freezerManual) {
             if (
@@ -897,20 +1038,81 @@ export function syncUpcomingWeeksInventory(currentOb, currentMp, store) {
           }
         }
       }
+
+      if (catNeedsSort) {
+        nextOb.items[targetCat.id] = sortObCategoryItemsByPo(
+          nextOb.items[targetCat.id],
+          targetCat,
+          obItemHasOrderSpec
+        );
+      }
     }
 
-    // 2. Sync Mixed Pallets leftover On Hand & new catalog products
+    // 2. Sync Mixed Pallets leftover On Hand, Default Sort ranks, additions & deletions!
     const nextMp = week.mixedPallets;
-    const nextAllMp = [...(nextMp.columns.left || []), ...(nextMp.columns.right || [])];
     const prevAllMp = [...(prevMp.columns.left || []), ...(prevMp.columns.right || [])];
+    const prevMpKeySet = new Set();
+    for (const pIt of prevAllMp) {
+      if (pIt?.id) prevMpKeySet.add(pIt.id);
+      const pk = cleanKey(pIt?.name);
+      if (pk) prevMpKeySet.add(`name:${pk}`);
+    }
+
+    let mpNeedsSort = false;
+    // Also re-sort if 0 active items exist on Next Week yet items are still split into left column
+    if (
+      (nextMp.columns.left || []).length > 0 &&
+      !(nextMp.columns.left || []).some((it) => isMpItemActive(it) || isMpRowBlank(it))
+    ) {
+      mpNeedsSort = true;
+      changed = true;
+    }
+
+    const seenMpKeys = new Set();
+    const filterMpCol = (colList) => {
+      const out = [];
+      for (const it of colList || []) {
+        if (isMpRowBlank(it)) {
+          out.push(it);
+          continue;
+        }
+        const nm = cleanKey(it?.name);
+        const activeHere = isMpItemActive(it);
+        const existsInPrev = prevMpKeySet.has(it.id) || (nm && prevMpKeySet.has(`name:${nm}`));
+        const isDup = seenMpKeys.has(it.id) || (nm && seenMpKeys.has(`name:${nm}`));
+        if (isDup && !activeHere) {
+          changed = true;
+          mpNeedsSort = true;
+          continue;
+        }
+        if (!existsInPrev && !activeHere) {
+          changed = true;
+          mpNeedsSort = true;
+          continue;
+        }
+        seenMpKeys.add(it.id);
+        if (nm) seenMpKeys.add(`name:${nm}`);
+        out.push(it);
+      }
+      return out;
+    };
+
+    // Process active/left first so active duplicates always win over inactive duplicates
+    nextMp.columns.left = filterMpCol(nextMp.columns.left);
+    nextMp.columns.right = filterMpCol(nextMp.columns.right);
+
+    const nextAllMp = [...(nextMp.columns.left || []), ...(nextMp.columns.right || [])];
 
     for (const prevItem of prevAllMp) {
-      const cleanPrevName = String(prevItem.name || '').trim().toLowerCase();
+      const cleanPrevName = cleanKey(prevItem.name);
       if (!cleanPrevName) continue;
+      if (removedMpSet.has(prevItem.id) || removedMpSet.has(`name:${cleanPrevName}`)) {
+        continue;
+      }
       const leftover = computeProjectedMpLeftover(prevItem);
       const match =
         nextAllMp.find((i) => i.id === prevItem.id) ||
-        nextAllMp.find((i) => String(i.name || '').trim().toLowerCase() === cleanPrevName);
+        nextAllMp.find((i) => cleanKey(i.name) === cleanPrevName);
 
       if (!match) {
         nextMp.columns.right.push(
@@ -922,13 +1124,16 @@ export function syncUpcomingWeeksInventory(currentOb, currentMp, store) {
             onHandPartial: leftover.onHandPartial,
             completed: false,
             pallet: null,
+            pinnedRank: prevItem.pinnedRank ?? null,
           })
         );
         changed = true;
+        mpNeedsSort = true;
       } else {
         if ((match.pinnedRank ?? null) !== (prevItem.pinnedRank ?? null)) {
           match.pinnedRank = prevItem.pinnedRank ?? null;
           changed = true;
+          mpNeedsSort = true;
         }
         if (!match.onHandManual) {
           if (
@@ -955,6 +1160,24 @@ export function syncUpcomingWeeksInventory(currentOb, currentMp, store) {
       }
     }
 
+    if (mpNeedsSort) {
+      const sorted = sortMixedPalletsByPo(nextMp);
+      nextMp.columns.left = sorted.left;
+      nextMp.columns.right = sorted.right;
+    }
+
+    // Keep Thursday Order Board Date & PO # synchronized with Mixed Pallets on upcoming weeks
+    const thuDate = String(nextOb.orders?.order2?.shipDate || '').trim();
+    const thuPo = String(nextOb.orders?.order2?.poNumber || '').trim();
+    if (thuDate && nextMp.shipDate !== thuDate) {
+      nextMp.shipDate = thuDate;
+      changed = true;
+    }
+    if (thuPo && nextMp.orderNumber !== thuPo) {
+      nextMp.orderNumber = thuPo;
+      changed = true;
+    }
+
     prevOb = nextOb;
     prevMp = nextMp;
   }
@@ -970,6 +1193,8 @@ export function normalizeUpcomingWeekEntry(raw) {
     label: typeof raw.label === 'string' ? raw.label.trim().slice(0, 40) : '',
     orderBoard: normalizeObState(raw.orderBoard),
     mixedPallets: normalizeMpState(raw.mixedPallets),
+    removedObKeys: Array.isArray(raw.removedObKeys) ? raw.removedObKeys.map(String) : [],
+    removedMpKeys: Array.isArray(raw.removedMpKeys) ? raw.removedMpKeys.map(String) : [],
   };
 }
 

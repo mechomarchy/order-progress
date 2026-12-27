@@ -34,24 +34,25 @@ import {
   saveUpcomingWeeksStore,
   syncSharedPhysicalBackToCurrent,
   syncUpcomingWeeksInventory,
-} from './data.js?v=5';
+} from './data.js?v=6';
 import {
+  isMpItemActive,
   sortItemsByMasterOrder,
   sortMixedPalletsByPo,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=5';
+} from './po-sort.js?v=6';
 import {
   DEFAULT_BOARD_ID,
   DEFAULT_FIREBASE_URL,
   UnifiedSyncManager,
-} from './sync.js?v=5';
+} from './sync.js?v=6';
 import {
   createDragSvg,
   createOrderBoardController,
   itemHasOrderSpec,
-} from './order-board-ui.js?v=5';
-import { createMixedPalletsController } from './mixed-pallets-ui.js?v=5';
-import { createSnapshotViewerController } from './snapshots-ui.js?v=5';
+} from './order-board-ui.js?v=6';
+import { createMixedPalletsController } from './mixed-pallets-ui.js?v=6';
+import { createSnapshotViewerController } from './snapshots-ui.js?v=6';
 
 // ---------- Local Per-Device Preference Keys (Never synced across devices) ----------
 const THEME_KEY = 'order-pallets:theme:v1';
@@ -454,10 +455,9 @@ function openSortOrganizerModal({
   if (!isEditUnlocked || !sortOrgModalEl || !sortOrgBackdrop) return;
   closePopover();
 
-  let draftItems = sortItemsByMasterOrder(items, category, { useFactoryPoOnly: false }).map((it) => ({
+  let draftItems = sortItemsByMasterOrder(items, category).map((it) => ({
     ...it,
   }));
-  let useFactoryReset = false;
 
   sortOrgBackdrop.hidden = false;
   sortOrgModalEl.hidden = false;
@@ -475,7 +475,6 @@ function openSortOrganizerModal({
       <div class="sort-org-list" id="sortOrgList" role="list"></div>
 
       <footer class="sort-org-footer">
-        <button type="button" class="btn-secondary" data-sort-reset title="Revert list order to the built-in PO SKU sequence">Reset to PO Guide</button>
         <div class="sort-org-footer-right">
           <button type="button" class="btn-secondary" data-sort-close>Cancel</button>
           <button type="button" class="btn-primary" data-sort-save>Save Default Sort</button>
@@ -507,7 +506,6 @@ function openSortOrganizerModal({
       const prevScroll = listEl.scrollTop;
       const [moved] = draftItems.splice(idx, 1);
       draftItems.splice(nextIdx, 0, moved);
-      useFactoryReset = false;
       renderModal(false);
       const newListEl = sortOrgModalEl.querySelector('#sortOrgList');
       if (newListEl) newListEl.scrollTop = prevScroll;
@@ -659,7 +657,6 @@ function openSortOrganizerModal({
         const changed = nextOrderedIds.some((id, idx) => draftItems[idx]?.id !== id);
         if (changed) {
           draftItems = nextOrderedIds.map((id) => byId.get(id)).filter(Boolean);
-          useFactoryReset = false;
         }
         const prevScroll = containerEl.scrollTop;
         renderModal(false);
@@ -672,21 +669,11 @@ function openSortOrganizerModal({
       window.addEventListener('pointercancel', onUp);
     }
 
-    sortOrgModalEl.querySelector('[data-sort-reset]').addEventListener('click', () => {
-      draftItems = sortItemsByMasterOrder(
-        draftItems.map((i) => ({ ...i, pinnedRank: null })),
-        category,
-        { useFactoryPoOnly: true }
-      );
-      useFactoryReset = true;
-      renderModal(false);
-    });
-
     sortOrgModalEl.querySelector('[data-sort-save]').addEventListener('click', () => {
       const orderedIds = draftItems.map((i) => i.id);
       closeSortOrganizerModal();
       if (onSaveOrder) {
-        onSaveOrder(orderedIds, { resetToFactory: useFactoryReset });
+        onSaveOrder(orderedIds);
       }
     });
 
@@ -1384,6 +1371,166 @@ function reSortMpAllWeeks() {
   }
 }
 
+/**
+ * Live DOM preview while typing Thursday Date / PO # on either Order Board or Mixed Pallets
+ * so the linked field on the opposite pane updates in real time as you type.
+ */
+function previewLinkedOrder2Header({ shipDate, poNumber, source }) {
+  if (!isEditUnlocked) return;
+  if (source === 'ob') {
+    const mpShipEl = document.getElementById('mpShipDateInput');
+    const mpOrdEl = document.getElementById('mpOrderNumInput');
+    if (shipDate !== undefined && mpShipEl && document.activeElement !== mpShipEl) {
+      mpShipEl.value = shipDate;
+    }
+    if (poNumber !== undefined && mpOrdEl && document.activeElement !== mpOrdEl) {
+      mpOrdEl.value = poNumber;
+    }
+  } else if (source === 'mp') {
+    const obShipEl = document.getElementById('obOrder2Ship');
+    const obPoEl = document.getElementById('obOrder2Po');
+    if (shipDate !== undefined && obShipEl && document.activeElement !== obShipEl) {
+      obShipEl.value = shipDate;
+    }
+    if (poNumber !== undefined && obPoEl && document.activeElement !== obPoEl) {
+      obPoEl.value = poNumber;
+    }
+  }
+}
+
+/**
+ * Atomically commits Thursday Order (Order 2) Ship Date and/or PO Number across BOTH
+ * Order Board (`orders.order2`) and Mixed Pallets (`shipDate` / `orderNumber`).
+ */
+function updateLinkedOrder2Header({ shipDate, poNumber }) {
+  if (!isEditUnlocked) return;
+  const targetOb = getViewedObState();
+  const targetMp = getViewedMpState();
+
+  const nextDate = shipDate !== undefined ? String(shipDate).trim() : null;
+  const nextPo = poNumber !== undefined ? String(poNumber).trim() : null;
+
+  const dateChanged =
+    nextDate !== null &&
+    (targetOb.orders.order2.shipDate !== nextDate || targetMp.shipDate !== nextDate);
+  const poChanged =
+    nextPo !== null &&
+    (targetOb.orders.order2.poNumber !== nextPo || targetMp.orderNumber !== nextPo);
+
+  if (!dateChanged && !poChanged) return;
+
+  const viewed = getViewedWeekEntry();
+  if (!viewed) {
+    ensureDailyPreChangeAutoSnapshot(false);
+  }
+  pushFullUndoSnapshot();
+
+  if (nextDate !== null) {
+    targetOb.orders.order2.shipDate = nextDate;
+    targetMp.shipDate = nextDate;
+  }
+  if (nextPo !== null) {
+    targetOb.orders.order2.poNumber = nextPo;
+    targetMp.orderNumber = nextPo;
+  }
+
+  if (viewed) {
+    persistUpcomingWeeksAndSync();
+  } else {
+    saveObState(obState);
+    saveMpState(mpState);
+    if (syncManager) {
+      syncManager.schedulePushOb();
+      syncManager.schedulePushMp();
+    }
+  }
+
+  renderWeeksUI();
+  obController.render();
+  mpController.render();
+}
+
+/**
+ * Deletes an item cleanly from the running catalog:
+ * - If viewing This Week: deletes from This Week and automatically prunes from any staged Next Week.
+ * - If viewing Next Week: deletes from Next Week, records in `removedObKeys`/`removedMpKeys`,
+ *   and also deletes from This Week if the item is currently inactive on This Week.
+ */
+function deleteCatalogItem(board, catId, itemId, removedName = 'item') {
+  if (!isEditUnlocked) return;
+  const viewed = getViewedWeekEntry();
+  if (!viewed) {
+    ensureDailyPreChangeAutoSnapshot(true);
+  }
+  pushFullUndoSnapshot();
+
+  const cleanName = String(removedName || '').trim().toLowerCase();
+
+  if (!viewed) {
+    if (board === 'ob' && catId) {
+      obState.items[catId] = (obState.items[catId] || []).filter((i) => i.id !== itemId);
+      saveObState(obState);
+      if (syncManager) syncManager.schedulePushOb();
+    } else if (board === 'mp') {
+      mpState.columns.left = (mpState.columns.left || []).filter((i) => i.id !== itemId);
+      mpState.columns.right = (mpState.columns.right || []).filter((i) => i.id !== itemId);
+      saveMpState(mpState);
+      if (syncManager) syncManager.schedulePushMp();
+    }
+    if (syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore)) {
+      persistUpcomingWeeksAndSync();
+    }
+  } else {
+    if (board === 'ob' && catId) {
+      viewed.orderBoard.items[catId] = (viewed.orderBoard.items[catId] || []).filter(
+        (i) => i.id !== itemId
+      );
+      if (!Array.isArray(viewed.removedObKeys)) viewed.removedObKeys = [];
+      viewed.removedObKeys.push(itemId);
+      if (cleanName) viewed.removedObKeys.push(`name:${cleanName}`);
+
+      // Also remove from This Week if inactive on This Week
+      const curList = obState.items[catId] || [];
+      const curMatch = curList.find(
+        (i) => i.id === itemId || (cleanName && String(i.name || '').trim().toLowerCase() === cleanName)
+      );
+      if (curMatch && !itemHasOrderSpec(curMatch)) {
+        obState.items[catId] = curList.filter((i) => i.id !== curMatch.id);
+        saveObState(obState);
+        if (syncManager) syncManager.schedulePushOb();
+      }
+    } else if (board === 'mp') {
+      viewed.mixedPallets.columns.left = (viewed.mixedPallets.columns.left || []).filter(
+        (i) => i.id !== itemId
+      );
+      viewed.mixedPallets.columns.right = (viewed.mixedPallets.columns.right || []).filter(
+        (i) => i.id !== itemId
+      );
+      if (!Array.isArray(viewed.removedMpKeys)) viewed.removedMpKeys = [];
+      viewed.removedMpKeys.push(itemId);
+      if (cleanName) viewed.removedMpKeys.push(`name:${cleanName}`);
+
+      const curAll = [...(mpState.columns.left || []), ...(mpState.columns.right || [])];
+      const curMatch = curAll.find(
+        (i) => i.id === itemId || (cleanName && String(i.name || '').trim().toLowerCase() === cleanName)
+      );
+      if (curMatch && !isMpItemActive(curMatch)) {
+        mpState.columns.left = (mpState.columns.left || []).filter((i) => i.id !== curMatch.id);
+        mpState.columns.right = (mpState.columns.right || []).filter((i) => i.id !== curMatch.id);
+        saveMpState(mpState);
+        if (syncManager) syncManager.schedulePushMp();
+      }
+    }
+
+    syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
+    persistUpcomingWeeksAndSync();
+  }
+
+  refreshPrevWeekLookup();
+  renderAll();
+  showToast(`Deleted "${removedName}"`, true);
+}
+
 function undo() {
   if (!isEditUnlocked || !historyStack.length) return;
   closePopover();
@@ -1449,6 +1596,9 @@ const controllerCtx = {
   openSortOrganizerModal,
   reSortObCategoryAllWeeks,
   reSortMpAllWeeks,
+  previewLinkedOrder2Header,
+  updateLinkedOrder2Header,
+  deleteCatalogItem,
   positionPopover,
   clampPopover,
   closePopover,
@@ -1904,7 +2054,7 @@ if ('serviceWorker' in navigator) {
       });
       return;
     }
-    navigator.serviceWorker.register('./sw.js?v=5').catch((err) => {
+    navigator.serviceWorker.register('./sw.js?v=6').catch((err) => {
       console.warn('Service worker registration failed:', err);
     });
   });
@@ -1925,8 +2075,10 @@ syncManager = new UnifiedSyncManager({
     if (canApplyRemoteNow()) {
       obState = normalizeObState(remote);
       saveObState(obState);
-      syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
-      saveUpcomingWeeksStore(upcomingWeeksStore);
+      if (initialSyncSettled) {
+        syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
+        saveUpcomingWeeksStore(upcomingWeeksStore);
+      }
       renderAll();
     } else {
       pendingRemoteOb = remote;
@@ -1936,8 +2088,10 @@ syncManager = new UnifiedSyncManager({
     if (canApplyRemoteNow()) {
       mpState = normalizeMpState(remote);
       saveMpState(mpState);
-      syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
-      saveUpcomingWeeksStore(upcomingWeeksStore);
+      if (initialSyncSettled) {
+        syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
+        saveUpcomingWeeksStore(upcomingWeeksStore);
+      }
       renderAll();
     } else {
       pendingRemoteMp = remote;
@@ -1946,7 +2100,9 @@ syncManager = new UnifiedSyncManager({
   onRemoteWeeks: (remote) => {
     if (canApplyRemoteNow()) {
       upcomingWeeksStore = normalizeUpcomingWeeksStore(remote);
-      syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
+      if (initialSyncSettled) {
+        syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
+      }
       saveUpcomingWeeksStore(upcomingWeeksStore);
       renderAll();
     } else {
@@ -1963,7 +2119,21 @@ syncManager = new UnifiedSyncManager({
 });
 
 syncManager.applyParamsFromUrl();
-syncManager.connect().finally(() => {
-  initialSyncSettled = true;
-  snapshotViewer.updateTopBadge();
-});
+syncManager
+  .connect()
+  .then((res) => {
+    initialSyncSettled = true;
+    const weeksReconciled = syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
+    if (weeksReconciled) {
+      upcomingWeeksStore = saveUpcomingWeeksStore(upcomingWeeksStore);
+      renderAll();
+      if (isEditUnlocked && res?.ok) {
+        syncManager.schedulePushWeeks();
+      }
+    }
+    snapshotViewer.updateTopBadge();
+  })
+  .catch(() => {
+    initialSyncSettled = true;
+    snapshotViewer.updateTopBadge();
+  });

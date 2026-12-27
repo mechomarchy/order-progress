@@ -277,18 +277,16 @@ export function getObItemSortTuple(item, category, hasSpec) {
 }
 
 /**
- * Sorts all items in a category (or Mixed Pallets) into their unified master sequence
+ * Sorts all items in a category (or Mixed Pallets) into their unified user-saved Default Sort sequence
  * regardless of active/inactive status — used to populate the Default Sort Organizer modal.
  */
-export function sortItemsByMasterOrder(items, category = null, { useFactoryPoOnly = false } = {}) {
+export function sortItemsByMasterOrder(items, category = null) {
   return (items || [])
     .filter((it) => it && !isMpRowBlank(it))
     .map((item, idx) => ({
       item,
       idx,
-      rank: useFactoryPoOnly
-        ? getDefaultMasterRank(item, category)
-        : getEffectiveMasterRank(item, category),
+      rank: getEffectiveMasterRank(item, category),
     }))
     .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
     .map((e) => e.item);

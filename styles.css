@@ -3438,6 +3438,8 @@ body.is-readonly .pin-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   opacity: 0.85;
   transition: opacity 0.1s ease, border-color 0.1s ease, color 0.1s ease, background 0.1s ease;
@@ -3465,6 +3467,8 @@ body.is-readonly .pin-badge {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
+  flex-shrink: 0;
   user-select: none;
 }
 
@@ -3529,10 +3533,10 @@ body.is-readonly .pin-badge {
   color: var(--fg-secondary);
 }
 
-.ob-inactive-stock-hint {
-  color: var(--ink-magenta);
-  font-weight: 800;
-  font-size: 0.7rem;
+.inactive-item-list {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--border-soft);
 }
 
 /* ==========================================================================
@@ -3719,7 +3723,7 @@ body.is-readonly .pin-badge {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   padding: 10px 14px;
   background: var(--bg-surface);

@@ -28,7 +28,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body>
   <!-- Omarchy Top Bar: View Mode Switcher | Global All/Open | Multi-Week Tabs | Snapshots | Flexoki Light/Dark | Sync & Lock -->
@@ -116,9 +116,9 @@
           <span class="pane-path">order-board</span>
         </div>
 
-        <button type="button" class="ctrl-btn sort-po-btn" id="obSortPoBtn" title="Restore canonical PO sort order in all categories (active items on top in PO order, unassigned below)">
+        <button type="button" class="ctrl-btn sort-po-btn" id="obSortPoBtn" title="Restore your saved default sort order in all categories (active items on top, inactive below)">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
-          <span>Sort PO</span>
+          <span>Default Sort</span>
         </button>
 
         <div class="order-chips" aria-label="Weekly orders">
@@ -146,10 +146,10 @@
             </a>
           </div>
 
-          <!-- PFG / Separate Customer (Blue — independent schedule with Day + Date + Clear) -->
+          <!-- PFG / Separate Customer (Blue — independent schedule with Day [defaults to TUES] + Date + Clear) -->
           <div class="order-chip chip-blue" id="obOrderChipPfg" data-ob-order-filter="pfg" title="Click PFG to highlight PFG's order">
             <button type="button" class="chip-label-btn ink-blue" id="obPfgChipLabel" data-ob-filter-btn="pfg" title="Highlight PFG order">PFG</button>
-            <input type="text" class="chip-input chip-day ink-blue" id="obPfgDay" aria-label="PFG Day of Week" placeholder="DAY" maxlength="8" autocomplete="off" spellcheck="false" title="Optional day of week for PFG (e.g. TUES)" />
+            <input type="text" class="chip-input chip-day ink-blue" id="obPfgDay" aria-label="PFG Day of Week" value="TUES" placeholder="TUES" maxlength="8" autocomplete="off" spellcheck="false" title="Day of week for PFG (click to edit, e.g. TUES or WED)" />
             <input type="text" class="chip-input chip-date ink-blue" id="obPfgShip" aria-label="PFG Ship Date" placeholder="Date" autocomplete="off" spellcheck="false" />
             <a href="./pallet-list.html?order=pfg" class="chip-icon-btn ink-blue" title="Open printable PFG pallet count list" aria-label="Open printable PFG pallet count list">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
@@ -177,14 +177,14 @@
           <span class="pane-path">mixed-pallets</span>
         </div>
 
-        <button type="button" class="ctrl-btn sort-po-btn" id="mpSortPoBtn" title="Restore saved default sort order (Ordered > 0 on left, inactive on right)">
+        <button type="button" class="ctrl-btn sort-po-btn" id="mpSortPoBtn" title="Restore your saved default sort order on Mixed Pallets (Ordered > 0 on left, inactive on right)">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
-          <span>Sort PO</span>
+          <span>Default Sort</span>
         </button>
 
         <button type="button" class="ctrl-btn edit-sort-btn" id="mpEditDefaultSortBtn" title="Open popup to reorganize the permanent default sort order for Mixed Pallets">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></svg>
-          <span>Default Sort</span>
+          <span>Edit Sort</span>
         </button>
 
         <button type="button" class="ctrl-btn inactive-toggle-pill" id="mpToggleInactiveBtn" aria-pressed="false" title="Show or hide inactive (unordered) items on Mixed Pallets">
@@ -264,6 +264,6 @@
   <!-- Subtle Toast Notification -->
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=5"></script>
+  <script type="module" src="./app.js?v=6"></script>
 </body>
 </html>

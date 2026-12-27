@@ -11,17 +11,17 @@ import {
   parseOnHandInput,
   parsePalletNumber,
   uid,
-} from './data.js?v=5';
+} from './data.js?v=6';
 import {
   insertMpItemInPoOrder,
   isMpItemActive,
   sortMixedPalletsByPo,
-} from './po-sort.js?v=5';
+} from './po-sort.js?v=6';
 import {
   createCheckSvg,
   createDragSvg,
   createPencilSvg,
-} from './order-board-ui.js?v=5';
+} from './order-board-ui.js?v=6';
 
 const FIELD_ORDER = ['name', 'ordered', 'onHand', 'pallet'];
 const MP_SHOW_INACTIVE_BASE = 'order-pallets:mp-show-inactive:v1';
@@ -353,7 +353,17 @@ export function createMixedPalletsController(ctx) {
               state.columns.right.length === 0
             ? 'right'
             : actualCol;
-        const newItem = normalizeMpItem({ id: uid('mp'), name: '' });
+        const newItem = normalizeMpItem({
+          id: uid('mp'),
+          name: '',
+          pinnedRank:
+            Math.max(
+              0,
+              ...[...(state.columns.left || []), ...(state.columns.right || [])]
+                .map((i) => Number(i.pinnedRank))
+                .filter((n) => Number.isFinite(n))
+            ) + 10,
+        });
         sessionAddedIds.add(newItem.id);
         ctx.pushUndoSnapshot('mp');
         state.columns[nextCol].push(newItem);
@@ -419,12 +429,14 @@ export function createMixedPalletsController(ctx) {
           'All items are shown when no orders have been entered yet for this week';
       } else {
         const shown = plan.effectiveShowInactive;
+        const stockSuffix =
+          plan.inactiveWithStockCount > 0 ? ` (${plan.inactiveWithStockCount} on hand)` : '';
         toggleInactiveBtn.classList.toggle('is-shown', shown);
         toggleInactiveBtn.setAttribute('aria-pressed', String(shown));
         toggleInactiveBtn.disabled = false;
         toggleInactiveBtn.title = shown
           ? `Hide ${plan.inactiveCount} inactive (unordered) items`
-          : `Show ${plan.inactiveCount} inactive (unordered) items`;
+          : `Show ${plan.inactiveCount} inactive (unordered) items${stockSuffix}`;
       }
     }
   }
@@ -826,7 +838,14 @@ export function createMixedPalletsController(ctx) {
     addBtn.innerHTML = '<span>+</span><span>Add item</span>';
     addBtn.addEventListener('click', () => {
       if (!isUnlocked()) return;
-      const newItem = normalizeMpItem({ id: uid('mp'), name: '' });
+      const sNow = getState();
+      const maxRank = Math.max(
+        0,
+        ...[...(sNow.columns.left || []), ...(sNow.columns.right || [])]
+          .map((i) => Number(i.pinnedRank))
+          .filter((n) => Number.isFinite(n))
+      );
+      const newItem = normalizeMpItem({ id: uid('mp'), name: '', pinnedRank: maxRank + 10 });
       sessionAddedIds.add(newItem.id);
       const targetDataCol = !plan.effectiveShowInactive ? 'left' : visualColKey;
       ctx.mutateMp(() => {
@@ -835,29 +854,6 @@ export function createMixedPalletsController(ctx) {
       focusCell(newItem.id, 'name', false);
     });
     cardEl.appendChild(addBtn);
-
-    if (visualColKey === 'right' && plan.activeCount > 0 && plan.inactiveCount > 0) {
-      const toggleBar = document.createElement('button');
-      toggleBar.type = 'button';
-      toggleBar.className = `ob-inactive-divider-btn ${plan.effectiveShowInactive ? 'is-expanded' : ''}`;
-      toggleBar.setAttribute('aria-expanded', String(plan.effectiveShowInactive));
-      const arrow = plan.effectiveShowInactive ? '▾ Hide' : '▸ Show';
-      const leftSpan = document.createElement('span');
-      leftSpan.textContent = `${arrow} ${plan.inactiveCount} inactive`;
-      toggleBar.appendChild(leftSpan);
-
-      if (!plan.effectiveShowInactive && plan.inactiveWithStockCount > 0) {
-        const stockSpan = document.createElement('span');
-        stockSpan.className = 'ob-inactive-stock-hint';
-        stockSpan.textContent = `${plan.inactiveWithStockCount} on hand`;
-        toggleBar.appendChild(stockSpan);
-      }
-
-      toggleBar.addEventListener('click', () => {
-        setWeekShowInactive(!plan.effectiveShowInactive);
-      });
-      cardEl.appendChild(toggleBar);
-    }
   }
 
   function render() {
@@ -891,24 +887,19 @@ export function createMixedPalletsController(ctx) {
         }
         return null;
       },
-      onSaveOrder: (orderedIds, { resetToFactory = false } = {}) => {
+      onSaveOrder: (orderedIds) => {
         const rankById = new Map(orderedIds.map((id, idx) => [id, (idx + 1) * 10]));
-        ctx.mutateMp(
-          () => {
-            const s = getState();
-            for (const col of ['left', 'right']) {
-              for (const it of s.columns[col] || []) {
-                it.pinnedRank = resetToFactory ? null : (rankById.get(it.id) ?? it.pinnedRank);
-              }
+        ctx.mutateMp(() => {
+          const s = getState();
+          for (const col of ['left', 'right']) {
+            for (const it of s.columns[col] || []) {
+              if (rankById.has(it.id)) it.pinnedRank = rankById.get(it.id);
             }
-            const sorted = sortMixedPalletsByPo(s);
-            s.columns.left = sorted.left;
-            s.columns.right = sorted.right;
-          },
-          resetToFactory
-            ? 'Reset Mixed Pallets to PO sort guide'
-            : 'Saved default sort for Mixed Pallets'
-        );
+          }
+          const sorted = sortMixedPalletsByPo(s);
+          s.columns.left = sorted.left;
+          s.columns.right = sorted.right;
+        }, 'Saved default sort for Mixed Pallets');
         if (ctx.reSortMpAllWeeks) ctx.reSortMpAllWeeks();
       },
     });
@@ -1053,11 +1044,15 @@ export function createMixedPalletsController(ctx) {
         const removedName = item.name || 'item';
         sessionAddedIds.delete(itemId);
         ctx.closePopover();
-        ctx.mutateMp(() => {
-          const s = getState();
-          s.columns.left = s.columns.left.filter((i) => i.id !== itemId);
-          s.columns.right = s.columns.right.filter((i) => i.id !== itemId);
-        }, `Deleted "${removedName}"`);
+        if (ctx.deleteCatalogItem) {
+          ctx.deleteCatalogItem('mp', null, itemId, removedName);
+        } else {
+          ctx.mutateMp(() => {
+            const s = getState();
+            s.columns.left = s.columns.left.filter((i) => i.id !== itemId);
+            s.columns.right = s.columns.right.filter((i) => i.id !== itemId);
+          }, `Deleted "${removedName}"`);
+        }
       });
 
       const saveItem = () => {
@@ -1471,12 +1466,31 @@ export function createMixedPalletsController(ctx) {
     inputEl.addEventListener('focus', () => {
       before = getState()[fieldKey] || '';
     });
+    inputEl.addEventListener('input', () => {
+      if (!isUnlocked()) return;
+      if (ctx.previewLinkedOrder2Header) {
+        ctx.previewLinkedOrder2Header({
+          source: 'mp',
+          ...(fieldKey === 'shipDate'
+            ? { shipDate: inputEl.value }
+            : { poNumber: inputEl.value }),
+        });
+      }
+    });
     inputEl.addEventListener('change', () => {
       if (!isUnlocked()) {
         inputEl.value = getState()[fieldKey] || '';
         return;
       }
       const val = inputEl.value.trim();
+      if (ctx.updateLinkedOrder2Header) {
+        if (val !== before) {
+          ctx.updateLinkedOrder2Header(
+            fieldKey === 'shipDate' ? { shipDate: val } : { poNumber: val }
+          );
+        }
+        return;
+      }
       if (val !== before) {
         ctx.mutateMp(() => {
           getState()[fieldKey] = val;
