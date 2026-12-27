@@ -5,29 +5,31 @@
 import {
   TARGET_LEFT_ROWS,
   formatOnHandValue,
+  getActiveNamespace,
   normalizeMpItem,
   parseNullableCount,
   parseOnHandInput,
   parsePalletNumber,
   uid,
-} from './data.js?v=4';
+} from './data.js?v=5';
 import {
-  computePinnedRankFromVisualIndex,
-  computePinnedRankRelativeToPeer,
-  describePinnedNeighbor,
-  getMasterSortedPeers,
   insertMpItemInPoOrder,
   isMpItemActive,
   sortMixedPalletsByPo,
-} from './po-sort.js?v=4';
+} from './po-sort.js?v=5';
 import {
   createCheckSvg,
   createDragSvg,
   createPencilSvg,
-  createPinSvg,
-} from './order-board-ui.js?v=4';
+} from './order-board-ui.js?v=5';
 
 const FIELD_ORDER = ['name', 'ordered', 'onHand', 'pallet'];
+const MP_SHOW_INACTIVE_BASE = 'order-pallets:mp-show-inactive:v1';
+
+function getMpShowInactiveStorageKey() {
+  const ns = getActiveNamespace();
+  return ns ? `${MP_SHOW_INACTIVE_BASE}:${ns}` : MP_SHOW_INACTIVE_BASE;
+}
 
 function escapeHtml(str) {
   return String(str)
@@ -66,6 +68,38 @@ export function matchesMpFilter(item, filter) {
 export function createMixedPalletsController(ctx) {
   let isDragging = false;
   let pendingBlurRelocateTimer = null;
+  const sessionAddedIds = new Set();
+
+  let showInactiveByWeek = (() => {
+    try {
+      const raw = localStorage.getItem(getMpShowInactiveStorageKey());
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  })();
+
+  function saveShowInactivePrefs() {
+    try {
+      localStorage.setItem(getMpShowInactiveStorageKey(), JSON.stringify(showInactiveByWeek));
+    } catch {}
+  }
+
+  function getWeekKey() {
+    return ctx.getActiveWeekId ? ctx.getActiveWeekId() : 'current';
+  }
+
+  function isWeekShowInactiveTrue() {
+    return Boolean(showInactiveByWeek[getWeekKey()]);
+  }
+
+  function setWeekShowInactive(visible, shouldRender = true) {
+    showInactiveByWeek[getWeekKey()] = Boolean(visible);
+    if (!visible) sessionAddedIds.clear();
+    saveShowInactivePrefs();
+    if (shouldRender) render();
+  }
 
   const leftCardEl = document.getElementById('mpLeftCard');
   const rightCardEl = document.getElementById('mpRightCard');
@@ -73,23 +107,14 @@ export function createMixedPalletsController(ctx) {
   const orderNumInput = document.getElementById('mpOrderNumInput');
   const clearOrderBtn = document.getElementById('mpClearOrderBtn');
   const sortPoBtn = document.getElementById('mpSortPoBtn');
+  const editDefaultSortBtn = document.getElementById('mpEditDefaultSortBtn');
+  const toggleInactiveBtn = document.getElementById('mpToggleInactiveBtn');
+  const toggleInactiveLabel = document.getElementById('mpToggleInactiveLabel');
 
   const getState = () => ctx.getMpState();
   const isUnlocked = () => ctx.isEditUnlocked();
   const getGlobalFilter = () => (ctx.getGlobalFilter ? ctx.getGlobalFilter() : 'all');
   const popoverEl = ctx.popoverEl;
-
-  function getAllItemsFlat() {
-    const state = getState();
-    return [
-      ...(state.columns.left || []).map((item) => ({ col: 'left', item })),
-      ...(state.columns.right || []).map((item) => ({ col: 'right', item })),
-    ];
-  }
-
-  function getItem(colKey, itemId) {
-    return (getState().columns[colKey] || []).find((i) => i.id === itemId) || null;
-  }
 
   function isRowBlank(item) {
     return (
@@ -100,6 +125,85 @@ export function createMixedPalletsController(ctx) {
       !item.completed &&
       item.pallet === null
     );
+  }
+
+  function findItemLocation(itemId) {
+    const s = getState();
+    for (const col of ['left', 'right']) {
+      const list = s.columns[col] || [];
+      const index = list.findIndex((i) => i.id === itemId);
+      if (index !== -1) {
+        return { col, index, item: list[index], list };
+      }
+    }
+    return null;
+  }
+
+  function getItemById(itemId) {
+    return findItemLocation(itemId)?.item || null;
+  }
+
+  function computeDisplayPlan() {
+    const state = getState();
+    const allLeft = state.columns.left || [];
+    const allRight = state.columns.right || [];
+    const allItems = [...allLeft, ...allRight];
+
+    let activeCount = 0;
+    let inactiveCount = 0;
+    let inactiveWithStockCount = 0;
+
+    for (const it of allItems) {
+      if (isMpItemActive(it)) {
+        activeCount++;
+      } else if (!isRowBlank(it)) {
+        inactiveCount++;
+        if ((it.onHand !== null && it.onHand > 0) || it.onHandPartial) {
+          inactiveWithStockCount++;
+        }
+      }
+    }
+
+    // Auto-show on a fresh week with 0 active items so typing a new PO never hides items mid-entry
+    if (activeCount === 0 && inactiveCount > 0 && !isWeekShowInactiveTrue()) {
+      setWeekShowInactive(true, false);
+    }
+
+    const effectiveShowInactive =
+      activeCount === 0 || inactiveCount === 0 || isWeekShowInactiveTrue();
+
+    if (effectiveShowInactive) {
+      return {
+        effectiveShowInactive: true,
+        activeCount,
+        inactiveCount,
+        inactiveWithStockCount,
+        leftItems: allLeft,
+        rightItems: allRight,
+      };
+    }
+
+    // Inactive hidden: flow active items (+ any newly added draft rows) evenly across Left & Right cards
+    const visibleItems = allItems.filter(
+      (it) => isMpItemActive(it) || isRowBlank(it) || sessionAddedIds.has(it.id)
+    );
+    const splitIdx = Math.ceil(visibleItems.length / 2);
+    return {
+      effectiveShowInactive: false,
+      activeCount,
+      inactiveCount,
+      inactiveWithStockCount,
+      leftItems: visibleItems.slice(0, splitIdx),
+      rightItems: visibleItems.slice(splitIdx),
+    };
+  }
+
+  function getVisibleItemsFlat() {
+    const plan = computeDisplayPlan();
+    return [
+      ...plan.leftItems.map((item) => ({ visualCol: 'left', item })),
+      ...plan.rightItems.map((item) => ({ visualCol: 'right', item })),
+    ];
   }
 
   function applyAutoCompletion(item, prevMet) {
@@ -166,17 +270,19 @@ export function createMixedPalletsController(ctx) {
 
   /**
    * Relocates an item between Left (Ordered > 0) and Right (Unordered) columns
-   * in canonical PO order when appropriate. Returns true if a column move occurred.
+   * in saved Default Sort / PO order when appropriate. Returns true if a column move occurred.
    */
-  function maybeAutoRelocateOrderedItem(fromCol, itemId, { forceSweepEmptyLeft = false } = {}) {
-    const state = getState();
-    const list = state.columns[fromCol] || [];
-    const idx = list.findIndex((i) => i.id === itemId);
-    if (idx === -1) return false;
-    const item = list[idx];
+  function maybeAutoRelocateOrderedItem(itemId, { forceSweepEmptyLeft = false } = {}) {
+    const loc = findItemLocation(itemId);
+    if (!loc) return false;
+    const { col: fromCol, index: idx, item, list } = loc;
     if (isRowBlank(item)) return false;
 
+    const state = getState();
     const active = isMpItemActive(item);
+    if (active) {
+      sessionAddedIds.delete(itemId);
+    }
     if (fromCol === 'right' && active) {
       list.splice(idx, 1);
       state.columns.left = insertMpItemInPoOrder(state.columns.left, item);
@@ -184,6 +290,7 @@ export function createMixedPalletsController(ctx) {
       return true;
     }
     if (fromCol === 'left' && !active && forceSweepEmptyLeft) {
+      sessionAddedIds.delete(itemId);
       list.splice(idx, 1);
       state.columns.right = insertMpItemInPoOrder(state.columns.right, item);
       ctx.persistMpSilent();
@@ -208,7 +315,7 @@ export function createMixedPalletsController(ctx) {
       return null;
     }
 
-    // Enter / Shift+Enter and ArrowDown / ArrowUp: go straight down/up the SAME column!
+    // Enter / Shift+Enter and ArrowDown / ArrowUp: go straight down/up the visible column order!
     const nextFlatIdx = flatIdx + direction;
     if (nextFlatIdx >= 0 && nextFlatIdx < flat.length) {
       return { itemId: flat[nextFlatIdx].item.id, field };
@@ -216,18 +323,21 @@ export function createMixedPalletsController(ctx) {
     return null;
   }
 
-  function handleColumnAdvance(colKey, itemId, field, direction, keyType, { hadOrderedBefore = false } = {}) {
+  function handleColumnAdvance(itemId, field, direction, keyType, { hadOrderedBefore = false } = {}) {
     const state = getState();
-    const flat = getAllItemsFlat();
+    const flat = getVisibleItemsFlat();
     const flatIdx = flat.findIndex((entry) => entry.item.id === itemId);
     if (flatIdx === -1) return;
 
     const currentItem = flat[flatIdx].item;
+    const loc = findItemLocation(itemId);
+    const actualCol = loc?.col || 'left';
 
     if (field === 'name' && direction === 1 && keyType === 'enter' && flatIdx === flat.length - 1) {
       if (isRowBlank(currentItem) && flat.length > 1) {
         const firstId = flat[0].item.id;
-        state.columns[colKey] = state.columns[colKey].filter((i) => i.id !== itemId);
+        sessionAddedIds.delete(itemId);
+        state.columns[actualCol] = state.columns[actualCol].filter((i) => i.id !== itemId);
         ctx.persistMpSilent();
         render();
         focusCell(firstId, 'ordered', true);
@@ -235,13 +345,16 @@ export function createMixedPalletsController(ctx) {
       }
 
       if (currentItem.name.trim()) {
-        const nextCol =
-          colKey === 'left' &&
-          state.columns.left.length >= TARGET_LEFT_ROWS &&
-          state.columns.right.length === 0
+        const plan = computeDisplayPlan();
+        const nextCol = !plan.effectiveShowInactive
+          ? 'left'
+          : actualCol === 'left' &&
+              state.columns.left.length >= TARGET_LEFT_ROWS &&
+              state.columns.right.length === 0
             ? 'right'
-            : colKey;
+            : actualCol;
         const newItem = normalizeMpItem({ id: uid('mp'), name: '' });
+        sessionAddedIds.add(newItem.id);
         ctx.pushUndoSnapshot('mp');
         state.columns[nextCol].push(newItem);
         ctx.persistMpSilent();
@@ -255,15 +368,14 @@ export function createMixedPalletsController(ctx) {
     const nextTarget = computeNextFocusTarget(flat, flatIdx, field, direction, keyType);
 
     if (field === 'ordered') {
-      // Sweep blank left-column item to right column if user cleared a value OR hit Enter to skip a blank
       const forceSweep =
-        colKey === 'left' &&
+        actualCol === 'left' &&
         !isMpItemActive(currentItem) &&
         (hadOrderedBefore || (keyType === 'enter' && direction === 1));
-      const moved = maybeAutoRelocateOrderedItem(colKey, itemId, {
+      const moved = maybeAutoRelocateOrderedItem(itemId, {
         forceSweepEmptyLeft: forceSweep,
       });
-      if (moved) {
+      if (moved || (!computeDisplayPlan().effectiveShowInactive && hadOrderedBefore !== isMpItemActive(currentItem))) {
         render();
       }
     }
@@ -278,7 +390,7 @@ export function createMixedPalletsController(ctx) {
     }
   }
 
-  function renderHeader() {
+  function renderHeader(plan) {
     const state = getState();
     const unlocked = isUnlocked();
 
@@ -291,9 +403,33 @@ export function createMixedPalletsController(ctx) {
 
     if (document.activeElement !== shipDateInput) shipDateInput.value = state.shipDate || '';
     if (document.activeElement !== orderNumInput) orderNumInput.value = state.orderNumber || '';
+
+    if (toggleInactiveBtn && toggleInactiveLabel) {
+      toggleInactiveLabel.textContent = `Inactive (${plan.inactiveCount})`;
+      if (plan.inactiveCount === 0) {
+        toggleInactiveBtn.classList.remove('is-shown');
+        toggleInactiveBtn.setAttribute('aria-pressed', 'false');
+        toggleInactiveBtn.disabled = true;
+        toggleInactiveBtn.title = 'All Mixed Pallets items have active orders this week';
+      } else if (plan.activeCount === 0) {
+        toggleInactiveBtn.classList.add('is-shown');
+        toggleInactiveBtn.setAttribute('aria-pressed', 'true');
+        toggleInactiveBtn.disabled = true;
+        toggleInactiveBtn.title =
+          'All items are shown when no orders have been entered yet for this week';
+      } else {
+        const shown = plan.effectiveShowInactive;
+        toggleInactiveBtn.classList.toggle('is-shown', shown);
+        toggleInactiveBtn.setAttribute('aria-pressed', String(shown));
+        toggleInactiveBtn.disabled = false;
+        toggleInactiveBtn.title = shown
+          ? `Hide ${plan.inactiveCount} inactive (unordered) items`
+          : `Show ${plan.inactiveCount} inactive (unordered) items`;
+      }
+    }
   }
 
-  function bindCellInputLifecycle(inputEl, colKey, itemId, field, rowEl) {
+  function bindCellInputLifecycle(inputEl, itemId, field, rowEl) {
     let snapshotBeforeFocus = null;
     let valueBeforeFocus = null;
     let initialOrderedPositive = false;
@@ -306,7 +442,7 @@ export function createMixedPalletsController(ctx) {
     };
 
     const commitUndoIfChanged = () => {
-      const target = getItem(colKey, itemId);
+      const target = getItemById(itemId);
       const currentSig = getFieldSignature(target);
       if (target && snapshotBeforeFocus && currentSig !== valueBeforeFocus) {
         ctx.pushUndoSnapshot('mp', snapshotBeforeFocus);
@@ -319,7 +455,7 @@ export function createMixedPalletsController(ctx) {
       if (!isUnlocked()) return;
       handledKeyAdvance = false;
       snapshotBeforeFocus = JSON.parse(JSON.stringify(getState()));
-      const curItem = getItem(colKey, itemId);
+      const curItem = getItemById(itemId);
       valueBeforeFocus = getFieldSignature(curItem);
       initialOrderedPositive = isMpItemActive(curItem);
       if (field !== 'name' && inputEl.value) {
@@ -329,7 +465,7 @@ export function createMixedPalletsController(ctx) {
 
     inputEl.addEventListener('input', () => {
       if (!isUnlocked()) return;
-      const target = getItem(colKey, itemId);
+      const target = getItemById(itemId);
       if (!target) return;
 
       if (field === 'name') {
@@ -374,7 +510,7 @@ export function createMixedPalletsController(ctx) {
 
     inputEl.addEventListener('blur', () => {
       if (!isUnlocked()) return;
-      const target = getItem(colKey, itemId);
+      const target = getItemById(itemId);
       if (target && field === 'name') {
         const trimmed = inputEl.value.trim();
         if (target.name !== trimmed) {
@@ -405,10 +541,14 @@ export function createMixedPalletsController(ctx) {
               ? { itemId: activeEl.dataset.itemId, field: activeEl.dataset.field }
               : null;
 
-          const moved = maybeAutoRelocateOrderedItem(colKey, itemId, {
-            forceSweepEmptyLeft: colKey === 'left' && hadOrd,
+          const locNow = findItemLocation(itemId);
+          const moved = maybeAutoRelocateOrderedItem(itemId, {
+            forceSweepEmptyLeft: locNow?.col === 'left' && hadOrd,
           });
-          if (moved) {
+          const activeChangedWhileHidden =
+            !computeDisplayPlan().effectiveShowInactive &&
+            hadOrd !== isMpItemActive(locNow?.item);
+          if (moved || activeChangedWhileHidden) {
             render();
             if (restoreFocus) {
               focusCell(restoreFocus.itemId, restoreFocus.field, true);
@@ -426,52 +566,54 @@ export function createMixedPalletsController(ctx) {
         e.preventDefault();
         handledKeyAdvance = true;
         commitUndoIfChanged();
-        handleColumnAdvance(colKey, itemId, field, e.shiftKey ? -1 : 1, 'enter', {
+        handleColumnAdvance(itemId, field, e.shiftKey ? -1 : 1, 'enter', {
           hadOrderedBefore: initialOrderedPositive,
         });
       } else if (e.key === 'Tab') {
         e.preventDefault();
         handledKeyAdvance = true;
         commitUndoIfChanged();
-        handleColumnAdvance(colKey, itemId, field, e.shiftKey ? -1 : 1, 'tab', {
+        handleColumnAdvance(itemId, field, e.shiftKey ? -1 : 1, 'tab', {
           hadOrderedBefore: initialOrderedPositive,
         });
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         handledKeyAdvance = true;
         commitUndoIfChanged();
-        handleColumnAdvance(colKey, itemId, field, 1, 'arrow', {
+        handleColumnAdvance(itemId, field, 1, 'arrow', {
           hadOrderedBefore: initialOrderedPositive,
         });
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         handledKeyAdvance = true;
         commitUndoIfChanged();
-        handleColumnAdvance(colKey, itemId, field, -1, 'arrow', {
+        handleColumnAdvance(itemId, field, -1, 'arrow', {
           hadOrderedBefore: initialOrderedPositive,
         });
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        const target = getItem(colKey, itemId);
-        const flat = getAllItemsFlat();
-        if (field === 'name' && target && isRowBlank(target) && flat.length > 1) {
+        const loc = findItemLocation(itemId);
+        const flat = getVisibleItemsFlat();
+        if (field === 'name' && loc && isRowBlank(loc.item) && flat.length > 1) {
+          sessionAddedIds.delete(itemId);
           const s = getState();
-          s.columns[colKey] = s.columns[colKey].filter((i) => i.id !== itemId);
+          s.columns[loc.col] = s.columns[loc.col].filter((i) => i.id !== itemId);
           ctx.persistMpSilent();
           render();
           return;
         }
         inputEl.blur();
       } else if (e.key === 'Backspace' && field === 'name' && inputEl.value === '') {
-        const flat = getAllItemsFlat();
-        const target = getItem(colKey, itemId);
-        if (target && isRowBlank(target) && flat.length > 1) {
+        const flat = getVisibleItemsFlat();
+        const loc = findItemLocation(itemId);
+        if (loc && isRowBlank(loc.item) && flat.length > 1) {
           e.preventDefault();
           const flatIdx = flat.findIndex((entry) => entry.item.id === itemId);
           const prevEntry = flat[Math.max(0, flatIdx - 1)];
+          sessionAddedIds.delete(itemId);
           ctx.pushUndoSnapshot('mp');
           const s = getState();
-          s.columns[colKey] = s.columns[colKey].filter((i) => i.id !== itemId);
+          s.columns[loc.col] = s.columns[loc.col].filter((i) => i.id !== itemId);
           ctx.persistMpSilent();
           render();
           if (prevEntry && prevEntry.item.id !== itemId) {
@@ -482,11 +624,11 @@ export function createMixedPalletsController(ctx) {
     });
   }
 
-  function renderItemRow(colKey, item, index) {
+  function renderItemRow(visualColKey, item, index) {
     const unlocked = isUnlocked();
     const row = document.createElement('div');
     row.className = 'mp-item-row';
-    row.dataset.column = colKey;
+    row.dataset.column = visualColKey;
     row.dataset.itemId = item.id;
     row.dataset.index = String(index);
 
@@ -497,22 +639,23 @@ export function createMixedPalletsController(ctx) {
     handle.title = 'Drag to reorder or move between columns (or Alt+Arrows)';
     handle.setAttribute('aria-label', `Reorder ${item.name || 'item'}`);
     handle.appendChild(createDragSvg());
-    handle.addEventListener('pointerdown', (e) => startItemPointerDrag(e, colKey, item.id, row));
+    handle.addEventListener('pointerdown', (e) =>
+      startItemPointerDrag(e, visualColKey, item.id, row)
+    );
     handle.addEventListener('keydown', (e) => {
       if (!isUnlocked() || !e.altKey) return;
-      const list = getState().columns[colKey];
-      if (e.key === 'ArrowUp' && index > 0) {
+      if (e.key === 'ArrowUp') {
         e.preventDefault();
-        nudgeItem(colKey, index, -1);
-      } else if (e.key === 'ArrowDown' && index < list.length - 1) {
+        nudgeVisibleItem(item.id, -1);
+      } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        nudgeItem(colKey, index, 1);
-      } else if (e.key === 'ArrowLeft' && colKey === 'right') {
+        nudgeVisibleItem(item.id, 1);
+      } else if (e.key === 'ArrowLeft' && visualColKey === 'right') {
         e.preventDefault();
-        moveItemToColumn(colKey, item.id, 'left');
-      } else if (e.key === 'ArrowRight' && colKey === 'left') {
+        moveItemToColumn(item.id, 'left');
+      } else if (e.key === 'ArrowRight' && visualColKey === 'left') {
         e.preventDefault();
-        moveItemToColumn(colKey, item.id, 'right');
+        moveItemToColumn(item.id, 'right');
       }
     });
     row.appendChild(handle);
@@ -533,7 +676,7 @@ export function createMixedPalletsController(ctx) {
     nameInput.readOnly = !unlocked;
     nameInput.tabIndex = unlocked ? 0 : -1;
     nameInput.setAttribute('aria-label', `Product name ${index + 1}`);
-    bindCellInputLifecycle(nameInput, colKey, item.id, 'name', row);
+    bindCellInputLifecycle(nameInput, item.id, 'name', row);
     nameWrap.appendChild(nameInput);
 
     // If viewing Next Week and this item is STILL incomplete on This Week, display live WIP badge
@@ -552,15 +695,6 @@ export function createMixedPalletsController(ctx) {
       nameWrap.appendChild(wipBtn);
     }
 
-    if (Number.isFinite(item.pinnedRank)) {
-      nameWrap.classList.add('is-pinned');
-      const pinSpan = document.createElement('span');
-      pinSpan.className = 'pin-badge';
-      pinSpan.title = 'Pinned custom sort spot';
-      pinSpan.appendChild(createPinSvg());
-      nameWrap.appendChild(pinSpan);
-    }
-
     row.appendChild(nameWrap);
 
     const orderedInput = document.createElement('input');
@@ -576,7 +710,7 @@ export function createMixedPalletsController(ctx) {
     orderedInput.readOnly = !unlocked;
     orderedInput.tabIndex = unlocked ? 0 : -1;
     orderedInput.setAttribute('aria-label', `${item.name || 'Item'} ordered count`);
-    bindCellInputLifecycle(orderedInput, colKey, item.id, 'ordered', row);
+    bindCellInputLifecycle(orderedInput, item.id, 'ordered', row);
     row.appendChild(orderedInput);
 
     const onHandInput = document.createElement('input');
@@ -593,7 +727,7 @@ export function createMixedPalletsController(ctx) {
     onHandInput.tabIndex = unlocked ? 0 : -1;
     onHandInput.title = 'Full cases on hand (add "." for a partial case)';
     onHandInput.setAttribute('aria-label', `${item.name || 'Item'} on hand count`);
-    bindCellInputLifecycle(onHandInput, colKey, item.id, 'onHand', row);
+    bindCellInputLifecycle(onHandInput, item.id, 'onHand', row);
     row.appendChild(onHandInput);
 
     const checkCell = document.createElement('div');
@@ -607,7 +741,7 @@ export function createMixedPalletsController(ctx) {
     checkBtn.addEventListener('click', () => {
       if (!isUnlocked()) return;
       ctx.pushUndoSnapshot('mp');
-      const target = getItem(colKey, item.id);
+      const target = getItemById(item.id);
       if (!target) return;
       target.completed = !target.completed;
       syncRowVisuals(row, target);
@@ -630,19 +764,19 @@ export function createMixedPalletsController(ctx) {
     palletInput.readOnly = !unlocked;
     palletInput.tabIndex = unlocked ? 0 : -1;
     palletInput.setAttribute('aria-label', `${item.name || 'Item'} pallet number`);
-    bindCellInputLifecycle(palletInput, colKey, item.id, 'pallet', row);
+    bindCellInputLifecycle(palletInput, item.id, 'pallet', row);
     row.appendChild(palletInput);
 
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
     editBtn.className = 'row-edit-btn';
     editBtn.tabIndex = -1;
-    editBtn.title = 'Edit item, pick pallet, or delete';
+    editBtn.title = 'Edit item, pick pallet, reorganize default sort, or delete';
     editBtn.setAttribute('aria-label', `Edit ${item.name || 'item'}`);
     editBtn.appendChild(createPencilSvg());
     editBtn.addEventListener('click', () => {
       if (!isUnlocked()) return;
-      openItemEditPopover(colKey, item.id, editBtn);
+      openItemEditPopover(item.id, editBtn);
     });
     row.appendChild(editBtn);
 
@@ -650,7 +784,7 @@ export function createMixedPalletsController(ctx) {
     return row;
   }
 
-  function renderColumnCard(colKey, cardEl) {
+  function renderColumnCard(visualColKey, cardEl, items, plan) {
     cardEl.innerHTML = '';
 
     const labels = document.createElement('div');
@@ -668,20 +802,20 @@ export function createMixedPalletsController(ctx) {
 
     const listEl = document.createElement('div');
     listEl.className = 'item-list';
-    listEl.dataset.column = colKey;
+    listEl.dataset.column = visualColKey;
 
-    const items = getState().columns[colKey] || [];
     if (items.length === 0) {
       const hint = document.createElement('div');
       hint.className = 'empty-col-hint';
-      hint.textContent =
-        colKey === 'right'
-          ? `Items ${TARGET_LEFT_ROWS + 1}+ continue here automatically, or click + Add item`
-          : 'Click + Add item to start your list';
+      hint.textContent = !plan.effectiveShowInactive
+        ? 'Additional active items continue here automatically'
+        : visualColKey === 'right'
+          ? `Inactive / unordered items appear here`
+          : 'No active orders yet — enter Ordered counts on the right or click + Add item';
       listEl.appendChild(hint);
     } else {
       for (let idx = 0; idx < items.length; idx++) {
-        listEl.appendChild(renderItemRow(colKey, items[idx], idx));
+        listEl.appendChild(renderItemRow(visualColKey, items[idx], idx));
       }
     }
     cardEl.appendChild(listEl);
@@ -693,24 +827,99 @@ export function createMixedPalletsController(ctx) {
     addBtn.addEventListener('click', () => {
       if (!isUnlocked()) return;
       const newItem = normalizeMpItem({ id: uid('mp'), name: '' });
+      sessionAddedIds.add(newItem.id);
+      const targetDataCol = !plan.effectiveShowInactive ? 'left' : visualColKey;
       ctx.mutateMp(() => {
-        getState().columns[colKey].push(newItem);
+        getState().columns[targetDataCol].push(newItem);
       });
       focusCell(newItem.id, 'name', false);
     });
     cardEl.appendChild(addBtn);
+
+    if (visualColKey === 'right' && plan.activeCount > 0 && plan.inactiveCount > 0) {
+      const toggleBar = document.createElement('button');
+      toggleBar.type = 'button';
+      toggleBar.className = `ob-inactive-divider-btn ${plan.effectiveShowInactive ? 'is-expanded' : ''}`;
+      toggleBar.setAttribute('aria-expanded', String(plan.effectiveShowInactive));
+      const arrow = plan.effectiveShowInactive ? '▾ Hide' : '▸ Show';
+      const leftSpan = document.createElement('span');
+      leftSpan.textContent = `${arrow} ${plan.inactiveCount} inactive`;
+      toggleBar.appendChild(leftSpan);
+
+      if (!plan.effectiveShowInactive && plan.inactiveWithStockCount > 0) {
+        const stockSpan = document.createElement('span');
+        stockSpan.className = 'ob-inactive-stock-hint';
+        stockSpan.textContent = `${plan.inactiveWithStockCount} on hand`;
+        toggleBar.appendChild(stockSpan);
+      }
+
+      toggleBar.addEventListener('click', () => {
+        setWeekShowInactive(!plan.effectiveShowInactive);
+      });
+      cardEl.appendChild(toggleBar);
+    }
   }
 
   function render() {
-    renderHeader();
-    renderColumnCard('left', leftCardEl);
-    renderColumnCard('right', rightCardEl);
+    const plan = computeDisplayPlan();
+    renderHeader(plan);
+    renderColumnCard('left', leftCardEl, plan.leftItems, plan);
+    renderColumnCard('right', rightCardEl, plan.rightItems, plan);
+  }
+
+  // ---------- Default Sort Organizer Modal ----------
+  function openMpDefaultSortModal(highlightItemId = null) {
+    if (!isUnlocked() || !ctx.openSortOrganizerModal) return;
+    const state = getState();
+    const allItems = [...(state.columns.left || []), ...(state.columns.right || [])].filter(
+      (it) => !isRowBlank(it)
+    );
+    ctx.openSortOrganizerModal({
+      title: 'Default Sort — Mixed Pallets',
+      subtitle:
+        'Drag items (or use ↑ / ↓) to set their permanent default sort order on Mixed Pallets whether active or inactive.',
+      items: allItems,
+      category: null,
+      highlightItemId,
+      getItemTag: (it) => {
+        if (isMpItemActive(it)) {
+          return { text: `Ord ${it.ordered}`, colorClass: 'tag-green' };
+        }
+        const oh = formatOnHandValue(it.onHand, it.onHandPartial);
+        if (oh && oh !== '0') {
+          return { text: `OH ${oh}`, colorClass: '' };
+        }
+        return null;
+      },
+      onSaveOrder: (orderedIds, { resetToFactory = false } = {}) => {
+        const rankById = new Map(orderedIds.map((id, idx) => [id, (idx + 1) * 10]));
+        ctx.mutateMp(
+          () => {
+            const s = getState();
+            for (const col of ['left', 'right']) {
+              for (const it of s.columns[col] || []) {
+                it.pinnedRank = resetToFactory ? null : (rankById.get(it.id) ?? it.pinnedRank);
+              }
+            }
+            const sorted = sortMixedPalletsByPo(s);
+            s.columns.left = sorted.left;
+            s.columns.right = sorted.right;
+          },
+          resetToFactory
+            ? 'Reset Mixed Pallets to PO sort guide'
+            : 'Saved default sort for Mixed Pallets'
+        );
+        if (ctx.reSortMpAllWeeks) ctx.reSortMpAllWeeks();
+      },
+    });
   }
 
   // ---------- Popovers ----------
-  function openItemEditPopover(colKey, itemId, anchorEl) {
-    const item = getItem(colKey, itemId);
-    if (!item) return;
+  function openItemEditPopover(itemId, anchorEl) {
+    const loc = findItemLocation(itemId);
+    if (!loc) return;
+    const { col: colKey, item } = loc;
+    const plan = computeDisplayPlan();
 
     const draft = { ...item, column: colKey };
 
@@ -726,7 +935,7 @@ export function createMixedPalletsController(ctx) {
         <div class="pop-header">
           <div>
             <h3 class="pop-title">${escapeHtml(draft.name || 'Edit Item')}</h3>
-            <div class="pop-subtitle">Mixed Pallets · ${draft.column === 'left' ? 'Left Column' : 'Right Column'}</div>
+            <div class="pop-subtitle">Mixed Pallets · ${isMpItemActive(draft) ? 'Active Order' : 'Inactive'}</div>
           </div>
           <button type="button" class="pop-close" data-close aria-label="Close">&times;</button>
         </div>
@@ -755,6 +964,9 @@ export function createMixedPalletsController(ctx) {
           </div>
         </div>
 
+        ${
+          plan.effectiveShowInactive
+            ? `
         <div class="pop-section">
           <span class="pop-label">Column</span>
           <div class="segment-group two-col">
@@ -768,45 +980,19 @@ export function createMixedPalletsController(ctx) {
             </button>
           </div>
         </div>
-
-        <div class="pop-section">
-          <span class="pop-label">Sort Position on Mixed Pallets</span>
-          <div class="pop-select-row">
-            <select id="popMpSortPinSelect" class="pop-select ${Number.isFinite(draft.pinnedRank) ? 'is-pinned-select' : ''}" aria-label="Sort position">
-              <option value="__AUTO__" ${!Number.isFinite(draft.pinnedRank) ? 'selected' : ''}>Auto (PO sort guide)</option>
-              ${
-                Number.isFinite(draft.pinnedRank)
-                  ? `<option value="__KEEP__" selected>📌 Pinned (${escapeHtml(
-                      describePinnedNeighbor(
-                        [...(getState().columns.left || []), ...(getState().columns.right || [])],
-                        draft
-                      )
-                    )})</option>`
-                  : ''
-              }
-              <option value="__CURRENT__">📌 Pin current visual spot</option>
-              <option value="__TOP__">📌 Pin at top of Mixed Pallets</option>
-              ${getMasterSortedPeers(
-                [...(getState().columns.left || []), ...(getState().columns.right || [])],
-                item.id
-              )
-                .map(
-                  (peer) =>
-                    `<option value="${escapeAttr(peer.id)}">📌 Pin below: ${escapeHtml(peer.name)}</option>`
-                )
-                .join('')}
-            </select>
-            ${
-              Number.isFinite(draft.pinnedRank)
-                ? `<button type="button" class="chip-toggle compact" data-unpin-mp-sort title="Unbind custom sort spot">Unpin</button>`
-                : ''
-            }
-          </div>
-        </div>
+        `
+            : ''
+        }
 
         <div class="pop-section">
           <button type="button" class="chip-toggle ${draft.completed ? 'active-check' : ''}" data-toggle-done style="width:100%;">
             ${draft.completed ? '✓ Marked Complete' : 'Mark Complete'}
+          </button>
+        </div>
+
+        <div class="pop-section">
+          <button type="button" class="btn-secondary" style="width:100%; display:inline-flex; align-items:center; justify-content:center; gap:6px; font-size:0.77rem;" data-open-mp-sort-org>
+            <span>⇅ Reorganize Mixed Pallets Default Sort…</span>
           </button>
         </div>
 
@@ -849,47 +1035,28 @@ export function createMixedPalletsController(ctx) {
         });
       }
 
-      const sortPinSelect = popoverEl.querySelector('#popMpSortPinSelect');
-      if (sortPinSelect) {
-        sortPinSelect.addEventListener('change', () => {
-          syncDraftInputs();
-          const val = sortPinSelect.value;
-          const s = getState();
-          const allMp = [...(s.columns.left || []), ...(s.columns.right || [])];
-          if (val === '__AUTO__') {
-            draft.pinnedRank = null;
-          } else if (val === '__CURRENT__') {
-            const colList = s.columns[colKey] || [];
-            const curIdx = colList.findIndex((i) => i.id === item.id);
-            draft.pinnedRank = computePinnedRankFromVisualIndex(colList, curIdx);
-          } else if (val !== '__KEEP__') {
-            draft.pinnedRank = computePinnedRankRelativeToPeer(allMp, item.id, val);
-          }
-          renderEditBody();
-        });
-      }
-
-      const unpinBtn = popoverEl.querySelector('[data-unpin-mp-sort]');
-      if (unpinBtn) {
-        unpinBtn.addEventListener('click', () => {
-          syncDraftInputs();
-          draft.pinnedRank = null;
-          renderEditBody();
-        });
-      }
-
       popoverEl.querySelector('[data-toggle-done]').addEventListener('click', () => {
         syncDraftInputs();
         draft.completed = !draft.completed;
         renderEditBody();
       });
 
+      const openSortBtn = popoverEl.querySelector('[data-open-mp-sort-org]');
+      if (openSortBtn) {
+        openSortBtn.addEventListener('click', () => {
+          saveItem();
+          openMpDefaultSortModal(item.id);
+        });
+      }
+
       popoverEl.querySelector('[data-delete-item]').addEventListener('click', () => {
         const removedName = item.name || 'item';
+        sessionAddedIds.delete(itemId);
         ctx.closePopover();
         ctx.mutateMp(() => {
           const s = getState();
-          s.columns[colKey] = s.columns[colKey].filter((i) => i.id !== itemId);
+          s.columns.left = s.columns.left.filter((i) => i.id !== itemId);
+          s.columns.right = s.columns.right.filter((i) => i.id !== itemId);
         }, `Deleted "${removedName}"`);
       });
 
@@ -906,7 +1073,7 @@ export function createMixedPalletsController(ctx) {
           onHandPartial: draft.onHandPartial,
           completed: draft.completed,
           pallet: draft.pallet,
-          pinnedRank: draft.pinnedRank ?? null,
+          pinnedRank: item.pinnedRank ?? null,
           onHandManual:
             item.onHandManual ||
             Boolean(onHandChanged && ctx.isViewingUpcomingWeek && ctx.isViewingUpcomingWeek()),
@@ -919,9 +1086,10 @@ export function createMixedPalletsController(ctx) {
 
         const wasActive = isMpItemActive(item);
         const nowActive = isMpItemActive(nextItem);
-        const pinChanged = (item.pinnedRank ?? null) !== (nextItem.pinnedRank ?? null);
+        if (nowActive) sessionAddedIds.delete(itemId);
+
         let targetCol = draft.column;
-        let autoPoPlace = pinChanged;
+        let autoPoPlace = false;
         if (!userManuallyPickedColumn && wasActive !== nowActive) {
           targetCol = nowActive ? 'left' : 'right';
           autoPoPlace = true;
@@ -929,12 +1097,14 @@ export function createMixedPalletsController(ctx) {
 
         ctx.mutateMp(() => {
           const s = getState();
-          if (targetCol === colKey && !autoPoPlace) {
-            const list = s.columns[colKey];
+          const curLoc = findItemLocation(itemId);
+          const curCol = curLoc?.col || colKey;
+          if (targetCol === curCol && !autoPoPlace) {
+            const list = s.columns[curCol];
             const idx = list.findIndex((i) => i.id === itemId);
             if (idx !== -1) list[idx] = nextItem;
           } else {
-            s.columns[colKey] = s.columns[colKey].filter((i) => i.id !== itemId);
+            s.columns[curCol] = s.columns[curCol].filter((i) => i.id !== itemId);
             if (autoPoPlace) {
               s.columns[targetCol] = insertMpItemInPoOrder(s.columns[targetCol], nextItem);
             } else {
@@ -1092,67 +1262,54 @@ export function createMixedPalletsController(ctx) {
   }
 
   // ---------- Drag-and-Drop ----------
-  function pinMpItemAtCurrentSpot(itemId) {
-    if (!isUnlocked()) return;
-    const s = getState();
-    let foundCol = null;
-    let foundIdx = -1;
-    for (const col of ['left', 'right']) {
-      const idx = (s.columns[col] || []).findIndex((i) => i.id === itemId);
-      if (idx !== -1) {
-        foundCol = col;
-        foundIdx = idx;
-        break;
-      }
-    }
-    if (!foundCol || foundIdx === -1) return;
-    const target = s.columns[foundCol][foundIdx];
-    const newRank = computePinnedRankFromVisualIndex(s.columns[foundCol], foundIdx);
-    ctx.mutateMp(() => {
-      const st = getState();
-      const itemNow = (st.columns[foundCol] || []).find((i) => i.id === itemId);
-      if (!itemNow) return;
-      itemNow.pinnedRank = newRank;
-      st.columns[foundCol] = insertMpItemInPoOrder(st.columns[foundCol], itemNow);
-    }, `Pinned "${target.name || 'item'}" sort spot`);
-  }
-
-  function nudgeItem(colKey, index, delta) {
-    const nextIndex = index + delta;
-    const list = getState().columns[colKey];
-    if (nextIndex < 0 || nextIndex >= list.length) return;
-    const movedItem = list[index];
-    const movedId = movedItem?.id;
-    const movedName = movedItem?.name || 'item';
-    ctx.mutateMp(
-      () => {
+  function nudgeVisibleItem(itemId, delta) {
+    const plan = computeDisplayPlan();
+    if (plan.effectiveShowInactive) {
+      const loc = findItemLocation(itemId);
+      if (!loc) return;
+      const nextIndex = loc.index + delta;
+      if (nextIndex < 0 || nextIndex >= loc.list.length) return;
+      const movedName = loc.item.name || 'item';
+      ctx.mutateMp(() => {
         const s = getState();
-        const [moved] = s.columns[colKey].splice(index, 1);
-        s.columns[colKey].splice(nextIndex, 0, moved);
-      },
-      `Moved "${movedName}"`,
-      movedId
-        ? {
-            label: 'Pin sort spot',
-            secondaryStyle: true,
-            onClick: () => pinMpItemAtCurrentSpot(movedId),
-          }
-        : null
-    );
-  }
+        const [moved] = s.columns[loc.col].splice(loc.index, 1);
+        s.columns[loc.col].splice(nextIndex, 0, moved);
+      }, `Moved "${movedName}"`);
+      return;
+    }
 
-  function moveItemToColumn(fromCol, itemId, toCol) {
-    if (fromCol === toCol) return;
+    // Inactive hidden: reorder across the unified visible sequence (split across left/right cards)
+    const visibleIds = [...plan.leftItems, ...plan.rightItems].map((i) => i.id);
+    const pos = visibleIds.indexOf(itemId);
+    const nextPos = pos + delta;
+    if (pos === -1 || nextPos < 0 || nextPos >= visibleIds.length) return;
+    [visibleIds[pos], visibleIds[nextPos]] = [visibleIds[nextPos], visibleIds[pos]];
+    const visibleIdSet = new Set(visibleIds);
+    const movedName = getItemById(itemId)?.name || 'item';
     ctx.mutateMp(() => {
       const s = getState();
-      const idx = s.columns[fromCol].findIndex((i) => i.id === itemId);
+      const all = [...(s.columns.left || []), ...(s.columns.right || [])];
+      const byId = new Map(all.map((i) => [i.id, i]));
+      s.columns.left = visibleIds.map((id) => byId.get(id)).filter(Boolean);
+      s.columns.right = all.filter((i) => !visibleIdSet.has(i.id));
+    }, `Moved "${movedName}"`);
+  }
+
+  function moveItemToColumn(itemId, toCol) {
+    const plan = computeDisplayPlan();
+    if (!plan.effectiveShowInactive) return;
+    const loc = findItemLocation(itemId);
+    if (!loc || loc.col === toCol) return;
+    ctx.mutateMp(() => {
+      const s = getState();
+      const idx = s.columns[loc.col].findIndex((i) => i.id === itemId);
       if (idx === -1) return;
-      const [moved] = s.columns[fromCol].splice(idx, 1);
+      const [moved] = s.columns[loc.col].splice(idx, 1);
       s.columns[toCol].push(moved);
     });
   }
 
-  function startItemPointerDrag(e, colKey, itemId, rowEl) {
+  function startItemPointerDrag(e, visualColKey, itemId, rowEl) {
     if (!isUnlocked()) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
@@ -1163,20 +1320,19 @@ export function createMixedPalletsController(ctx) {
     const rightList = rightCardEl.querySelector('.item-list');
     if (!leftList || !rightList) return;
 
+    const planAtStart = computeDisplayPlan();
     const rect = rowEl.getBoundingClientRect();
     const offsetX = e.clientX - rect.left;
     const offsetY = e.clientY - rect.top;
 
-    const serializeOrder = () => {
-      const s = getState();
-      return (
-        'L:' +
-        s.columns.left.map((i) => i.id).join(',') +
-        '|R:' +
-        s.columns.right.map((i) => i.id).join(',')
-      );
+    const serializeDomOrder = () => {
+      const l = Array.from(leftList.querySelectorAll('.mp-item-row')).map((el) => el.dataset.itemId);
+      const r = Array.from(rightList.querySelectorAll('.mp-item-row')).map((el) => el.dataset.itemId);
+      return planAtStart.effectiveShowInactive
+        ? `L:${l.join(',')}|R:${r.join(',')}`
+        : `V:${[...l, ...r].join(',')}`;
     };
-    const initialOrderKey = serializeOrder();
+    const initialOrderKey = serializeDomOrder();
 
     const ghost = rowEl.cloneNode(true);
     ghost.classList.add('drag-ghost');
@@ -1231,7 +1387,9 @@ export function createMixedPalletsController(ctx) {
       const emptyHint = targetList.querySelector('.empty-col-hint');
       if (emptyHint) emptyHint.remove();
 
-      const siblings = Array.from(targetList.querySelectorAll('.mp-item-row')).filter((el) => el !== rowEl);
+      const siblings = Array.from(targetList.querySelectorAll('.mp-item-row')).filter(
+        (el) => el !== rowEl
+      );
       let insertBeforeEl = null;
       for (const sib of siblings) {
         const sRect = sib.getBoundingClientRect();
@@ -1251,8 +1409,15 @@ export function createMixedPalletsController(ctx) {
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
 
-      const newLeftIds = Array.from(leftList.querySelectorAll('.mp-item-row')).map((el) => el.dataset.itemId);
-      const newRightIds = Array.from(rightList.querySelectorAll('.mp-item-row')).map((el) => el.dataset.itemId);
+      const newLeftIds = Array.from(leftList.querySelectorAll('.mp-item-row')).map(
+        (el) => el.dataset.itemId
+      );
+      const newRightIds = Array.from(rightList.querySelectorAll('.mp-item-row')).map(
+        (el) => el.dataset.itemId
+      );
+      const nextKey = planAtStart.effectiveShowInactive
+        ? `L:${newLeftIds.join(',')}|R:${newRightIds.join(',')}`
+        : `V:${[...newLeftIds, ...newRightIds].join(',')}`;
 
       rowEl.classList.remove('is-placeholder');
       for (const el of document.querySelectorAll('#mixedPane .mp-item-row')) {
@@ -1263,31 +1428,31 @@ export function createMixedPalletsController(ctx) {
       document.body.classList.remove('is-reordering');
       isDragging = false;
 
-      const s = getState();
-      const byId = new Map([
-        ...s.columns.left.map((i) => [i.id, i]),
-        ...s.columns.right.map((i) => [i.id, i]),
-      ]);
-      const nextLeft = newLeftIds.map((id) => byId.get(id)).filter(Boolean);
-      const nextRight = newRightIds.map((id) => byId.get(id)).filter(Boolean);
-      const nextKey =
-        'L:' + nextLeft.map((i) => i.id).join(',') + '|R:' + nextRight.map((i) => i.id).join(',');
-
       if (nextKey !== initialOrderKey) {
+        const s = getState();
+        const allItems = [...(s.columns.left || []), ...(s.columns.right || [])];
+        const byId = new Map(allItems.map((i) => [i.id, i]));
         const draggedName = byId.get(itemId)?.name || 'item';
-        ctx.mutateMp(
-          () => {
+
+        if (planAtStart.effectiveShowInactive) {
+          const nextLeft = newLeftIds.map((id) => byId.get(id)).filter(Boolean);
+          const nextRight = newRightIds.map((id) => byId.get(id)).filter(Boolean);
+          ctx.mutateMp(() => {
             const st = getState();
             st.columns.left = nextLeft;
             st.columns.right = nextRight;
-          },
-          `Moved "${draggedName}"`,
-          {
-            label: 'Pin sort spot',
-            secondaryStyle: true,
-            onClick: () => pinMpItemAtCurrentSpot(itemId),
-          }
-        );
+          }, `Moved "${draggedName}"`);
+        } else {
+          const visibleIds = [...newLeftIds, ...newRightIds];
+          const visibleIdSet = new Set(visibleIds);
+          const nextVisible = visibleIds.map((id) => byId.get(id)).filter(Boolean);
+          const hiddenInactive = allItems.filter((i) => !visibleIdSet.has(i.id));
+          ctx.mutateMp(() => {
+            const st = getState();
+            st.columns.left = nextVisible;
+            st.columns.right = hiddenInactive;
+          }, `Moved "${draggedName}"`);
+        }
       } else {
         render();
         ctx.onInteractionSettled();
@@ -1299,8 +1464,9 @@ export function createMixedPalletsController(ctx) {
     window.addEventListener('pointercancel', onUp);
   }
 
-  // ---------- Bind Top Inputs ----------
+  // ---------- Bind Top Inputs & Buttons ----------
   function bindTopInput(inputEl, fieldKey) {
+    if (!inputEl) return;
     let before = '';
     inputEl.addEventListener('focus', () => {
       before = getState()[fieldKey] || '';
@@ -1328,12 +1494,25 @@ export function createMixedPalletsController(ctx) {
   if (sortPoBtn) {
     sortPoBtn.addEventListener('click', () => {
       if (!isUnlocked()) return;
+      sessionAddedIds.clear();
       ctx.mutateMp(() => {
         const s = getState();
         const sorted = sortMixedPalletsByPo(s);
         s.columns.left = sorted.left;
         s.columns.right = sorted.right;
-      }, 'Restored PO sort order on Mixed Pallets');
+      }, 'Restored default sort order on Mixed Pallets');
+    });
+  }
+
+  if (editDefaultSortBtn) {
+    editDefaultSortBtn.addEventListener('click', () => openMpDefaultSortModal());
+  }
+
+  if (toggleInactiveBtn) {
+    toggleInactiveBtn.addEventListener('click', () => {
+      const plan = computeDisplayPlan();
+      if (plan.activeCount === 0 || plan.inactiveCount === 0) return;
+      setWeekShowInactive(!plan.effectiveShowInactive);
     });
   }
 
@@ -1409,16 +1588,7 @@ export function renderMixedPalletsSnapshotPane(mpState, filter = 'all') {
       nameBox.className = 'snap-static-name';
       nameBox.textContent = item.name || '—';
       nameWrap.appendChild(nameBox);
-      if (Number.isFinite(item.pinnedRank)) {
-      nameWrap.classList.add('is-pinned');
-      const pinSpan = document.createElement('span');
-      pinSpan.className = 'pin-badge';
-      pinSpan.title = 'Pinned custom sort spot';
-      pinSpan.appendChild(createPinSvg());
-      nameWrap.appendChild(pinSpan);
-    }
-
-    row.appendChild(nameWrap);
+      row.appendChild(nameWrap);
 
       const ordBox = document.createElement('div');
       ordBox.className = `snap-static-num is-ordered ${item.ordered === null ? 'is-empty' : ''}`;

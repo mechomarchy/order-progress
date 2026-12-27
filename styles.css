@@ -2042,6 +2042,8 @@ body:not(.is-readonly) .ob-item-row:hover .freezer-btn.is-empty {
 body.is-readonly .snapshot-controls,
 body.is-readonly .sync-pill,
 body.is-readonly .sort-po-btn,
+body.is-readonly .edit-sort-btn,
+body.is-readonly .cat-sort-btn,
 body.is-readonly .add-week-btn,
 body.is-readonly .promote-week-btn,
 body.is-readonly .delete-staged-week-btn,
@@ -3409,6 +3411,327 @@ body.is-readonly .pin-badge {
   border-color: var(--ink-yellow);
 }
 
+.edit-sort-btn {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  padding: 4px 9px;
+  gap: 5px;
+  color: var(--fg-secondary);
+}
+
+.edit-sort-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Category Header Sort Organizer Button — Always subtly visible in Edit mode */
+.cat-sort-btn {
+  border: 1px solid var(--border-soft);
+  background: var(--bg-ctrl);
+  color: var(--fg-secondary);
+  border-radius: var(--radius-ctrl);
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  font-weight: 800;
+  height: 23px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  opacity: 0.85;
+  transition: opacity 0.1s ease, border-color 0.1s ease, color 0.1s ease, background 0.1s ease;
+}
+
+.cat-sort-btn:hover {
+  opacity: 1;
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+/* Show / Hide Inactive Toggles (Order Board Categories & Mixed Pallets) */
+.inactive-toggle-pill,
+.cat-inactive-pill {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 4px 9px;
+  gap: 5px;
+  color: var(--fg-muted);
+  border: 1px dashed var(--border-ctrl);
+  background: transparent;
+  border-radius: var(--radius-ctrl);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  user-select: none;
+}
+
+.cat-inactive-pill {
+  font-size: 0.68rem;
+  height: 23px;
+  padding: 0 7px;
+}
+
+.inactive-toggle-pill:hover,
+.cat-inactive-pill:hover {
+  color: var(--fg-primary);
+  border-color: var(--fg-secondary);
+  border-style: solid;
+  background: var(--bg-ctrl-hover);
+}
+
+.inactive-toggle-pill.is-shown,
+.cat-inactive-pill.is-shown {
+  border-style: solid;
+  border-color: var(--fg-primary);
+  background: var(--bg-ctrl-active);
+  color: var(--fg-primary);
+}
+
+.inactive-toggle-pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ob-inactive-divider-btn {
+  width: 100%;
+  margin-top: 5px;
+  padding: 5px 9px;
+  border: 1px dashed var(--border-ctrl);
+  border-radius: var(--radius-ctrl);
+  background: transparent;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
+}
+
+.ob-inactive-divider-btn:hover {
+  background: var(--bg-ctrl-hover);
+  color: var(--fg-primary);
+  border-color: var(--fg-secondary);
+}
+
+.ob-inactive-divider-btn.is-expanded {
+  margin-bottom: 4px;
+  background: var(--bg-surface);
+  border-style: solid;
+  border-color: var(--border-card);
+  color: var(--fg-secondary);
+}
+
+.ob-inactive-stock-hint {
+  color: var(--ink-magenta);
+  font-weight: 800;
+  font-size: 0.7rem;
+}
+
+/* ==========================================================================
+   DEFAULT SORT ORGANIZER MODAL
+   ========================================================================== */
+
+.sort-org-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  z-index: 110;
+}
+
+.sort-org-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 115;
+  width: min(470px, calc(100vw - 24px));
+  max-height: min(760px, calc(100dvh - 28px));
+  background: var(--bg-popover);
+  border: 2px solid var(--border-dialog);
+  border-radius: var(--radius-window);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--fg-primary);
+}
+
+.sort-org-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 10px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-card);
+}
+
+.sort-org-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--fg-primary);
+}
+
+.sort-org-subtitle {
+  margin-top: 3px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+  line-height: 1.35;
+}
+
+.sort-org-list {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sort-org-row {
+  display: grid;
+  grid-template-columns: 22px 28px minmax(0, 1fr) auto 54px;
+  align-items: center;
+  gap: 6px;
+  min-height: 35px;
+  padding: 3px 6px 3px 3px;
+  background: var(--bg-window);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-ctrl);
+  user-select: none;
+}
+
+.sort-org-row:hover {
+  border-color: var(--fg-secondary);
+  background: var(--bg-ctrl-hover);
+}
+
+.sort-org-row.is-highlighted {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.sort-org-row.is-placeholder {
+  background: var(--accent-bg);
+  border: 1.5px dashed var(--accent);
+}
+
+.sort-org-row.is-placeholder > * {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sort-org-handle {
+  width: 22px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--fg-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  padding: 0;
+  touch-action: none;
+}
+
+.sort-org-handle:hover {
+  color: var(--fg-primary);
+}
+
+.sort-org-rank {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--fg-faint);
+  text-align: right;
+  padding-right: 3px;
+}
+
+.sort-org-name {
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--fg-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sort-org-tag {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 2px 5px;
+  border-radius: var(--radius-ctrl);
+  border: 1px solid var(--border-soft);
+  color: var(--fg-faint);
+}
+
+.sort-org-tag.tag-orange { color: var(--ink-orange); border-color: var(--ink-orange-border); background: var(--ink-orange-bg); }
+.sort-org-tag.tag-green  { color: var(--ink-green);  border-color: var(--ink-green-border);  background: var(--ink-green-bg); }
+.sort-org-tag.tag-blue   { color: var(--ink-blue);   border-color: var(--ink-blue-border);   background: var(--ink-blue-bg); }
+
+.sort-org-nudges {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.sort-nudge-btn {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border-ctrl);
+  background: var(--bg-ctrl);
+  color: var(--fg-secondary);
+  border-radius: var(--radius-ctrl);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.sort-nudge-btn:hover:not(:disabled) {
+  background: var(--bg-ctrl-hover);
+  color: var(--fg-primary);
+  border-color: var(--fg-primary);
+}
+
+.sort-nudge-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.sort-org-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-card);
+}
+
+.sort-org-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
 .toast-undo {
   border: 1px solid var(--accent);
   background: var(--accent);
@@ -3500,6 +3823,11 @@ body.is-readonly .pin-badge {
   .drag-handle,
   .cat-drag-handle,
   .cat-action-btn,
+  .cat-sort-btn,
+  .edit-sort-btn,
+  .cat-inactive-pill,
+  .inactive-toggle-pill,
+  .ob-inactive-divider-btn,
   .add-category-btn,
   .tally-micro-controls,
   .row-edit-btn,
@@ -3514,6 +3842,8 @@ body.is-readonly .pin-badge {
   .empty-col-hint,
   .popover,
   .popover-backdrop,
+  .sort-org-modal,
+  .sort-org-backdrop,
   .snapshot-modal,
   .snapshot-backdrop,
   .toast {

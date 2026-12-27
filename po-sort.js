@@ -239,6 +239,22 @@ export function getUsfPoRank(name) {
   return UNKNOWN_PO_RANK;
 }
 
+export function getDefaultMasterRank(item, category = null) {
+  if (!item) return UNKNOWN_PO_RANK;
+  if (!category?.isPfg && item.orderSlot !== 'order2') {
+    const wedRank = getWednesdayRank(item.name, item.id);
+    if (wedRank !== null) return wedRank / 10; // 1..5 (before Cuban=10)
+  }
+  return getUsfPoRank(item.name);
+}
+
+export function getEffectiveMasterRank(item, category = null) {
+  if (item && typeof item === 'object' && Number.isFinite(item.pinnedRank)) {
+    return Number(item.pinnedRank);
+  }
+  return getDefaultMasterRank(item, category);
+}
+
 export function getEffectiveUsfPoRank(itemOrName) {
   if (itemOrName && typeof itemOrName === 'object') {
     if (Number.isFinite(itemOrName.pinnedRank)) {
@@ -250,32 +266,32 @@ export function getEffectiveUsfPoRank(itemOrName) {
 }
 
 /**
- * Computes sort tuple [groupRank, itemPoRank] for an Order Board item inside a category:
- * - Active (ordered) items always appear above inactive (unassigned) items:
- *     groupRank 0 = WED ('order1'), 1 = THURS ('order2'), 2 = PFG ('pfg')
- * - Inactive (unassigned) items appear below active items:
- *     groupRank 10 = Unpinned Wednesday default items (kept together in WED PO order),
- *     groupRank 11 = All other unassigned items (in canonical USF/PFG PO or pinned order).
+ * Computes sort tuple [groupRank, masterSortRank] for an Order Board item inside a category:
+ * - Active (ordered) items always appear above inactive (unassigned) items (`groupRank = 0`)
+ * - Inactive (unassigned) items appear below active items (`groupRank = 1`)
+ * - Within both groups, items follow the exact same unified master sort order (PO guide or user-saved Default Sort).
  */
 export function getObItemSortTuple(item, category, hasSpec) {
-  const hasPin = Number.isFinite(item?.pinnedRank);
-  if (hasSpec && item.orderSlot) {
-    if (item.orderSlot === 'order1') {
-      if (hasPin) return [0, Number(item.pinnedRank)];
-      const wedRank = getWednesdayRank(item.name, item.id);
-      return [0, wedRank !== null ? wedRank : getUsfPoRank(item.name)];
-    }
-    if (item.orderSlot === 'order2') {
-      return [1, getEffectiveUsfPoRank(item)];
-    }
-    return [2, getEffectiveUsfPoRank(item)];
-  }
+  const active = Boolean(hasSpec && item?.orderSlot);
+  return [active ? 0 : 1, getEffectiveMasterRank(item, category)];
+}
 
-  if (!category?.isPfg && !hasPin) {
-    const wedRank = getWednesdayRank(item.name, item.id);
-    if (wedRank !== null) return [10, wedRank];
-  }
-  return [11, getEffectiveUsfPoRank(item)];
+/**
+ * Sorts all items in a category (or Mixed Pallets) into their unified master sequence
+ * regardless of active/inactive status — used to populate the Default Sort Organizer modal.
+ */
+export function sortItemsByMasterOrder(items, category = null, { useFactoryPoOnly = false } = {}) {
+  return (items || [])
+    .filter((it) => it && !isMpRowBlank(it))
+    .map((item, idx) => ({
+      item,
+      idx,
+      rank: useFactoryPoOnly
+        ? getDefaultMasterRank(item, category)
+        : getEffectiveMasterRank(item, category),
+    }))
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+    .map((e) => e.item);
 }
 
 export function compareTuples(a, b) {

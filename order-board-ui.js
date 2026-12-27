@@ -3,20 +3,16 @@
 // ==========================================================================
 
 import {
+  getActiveNamespace,
   getOrderDayLabel,
   normalizeObCategory,
   normalizeObItem,
   uid,
-} from './data.js?v=4';
+} from './data.js?v=5';
 import {
-  computePinnedRankFromVisualIndex,
-  computePinnedRankRelativeToPeer,
-  describePinnedNeighbor,
   getDefaultOrderSlotForItem,
-  getMasterSortedPeers,
-  relocateObItemInPoOrder,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=4';
+} from './po-sort.js?v=5';
 
 // ---------- Shared SVG Builders ----------
 export function createTallySvg(count) {
@@ -124,15 +120,19 @@ export function createDragSvg() {
   return svg;
 }
 
-export function createPinSvg() {
+export function createSortArrowsSvg() {
   const svgNS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(svgNS, 'svg');
-  svg.setAttribute('width', '11');
-  svg.setAttribute('height', '11');
+  svg.setAttribute('width', '12');
+  svg.setAttribute('height', '12');
   svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2.3');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');
-  svg.innerHTML = '<path d="M16 3a1 1 0 0 1 .7 1.7L15 6.4V11l2.7 2.7a1 1 0 0 1-.7 1.7H13v6a1 1 0 1 1-2 0v-6H7a1 1 0 0 1-.7-1.7L9 11V6.4L7.3 4.7A1 1 0 0 1 8 3h8z"/>';
+  svg.innerHTML = '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>';
   return svg;
 }
 
@@ -200,11 +200,49 @@ function escapeAttr(str) {
 // INTERACTIVE ORDER BOARD CONTROLLER
 // ==========================================================================
 
+const OB_SHOW_INACTIVE_BASE = 'order-pallets:ob-show-inactive:v1';
+
+function getObShowInactiveStorageKey() {
+  const ns = getActiveNamespace();
+  return ns ? `${OB_SHOW_INACTIVE_BASE}:${ns}` : OB_SHOW_INACTIVE_BASE;
+}
+
 export function createOrderBoardController(ctx) {
   let activeOrderHighlight = null; // null | 'order1' | 'order2' | 'pfg'
   let editingNameKey = null;
   let editingCategoryId = null;
   let isDragging = false;
+
+  let showInactiveByCat = (() => {
+    try {
+      const raw = localStorage.getItem(getObShowInactiveStorageKey());
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  })();
+
+  function saveShowInactivePrefs() {
+    try {
+      localStorage.setItem(getObShowInactiveStorageKey(), JSON.stringify(showInactiveByCat));
+    } catch {}
+  }
+
+  function catPrefKey(catId) {
+    const wk = ctx.getActiveWeekId ? ctx.getActiveWeekId() : 'current';
+    return `${wk}:${catId}`;
+  }
+
+  function isCategoryInactivePrefTrue(catId) {
+    return Boolean(showInactiveByCat[catPrefKey(catId)]);
+  }
+
+  function setCategoryInactiveVisible(catId, visible, shouldRender = true) {
+    showInactiveByCat[catPrefKey(catId)] = Boolean(visible);
+    saveShowInactivePrefs();
+    if (shouldRender) render();
+  }
 
   const leftColEl = document.getElementById('obLeftColumn');
   const rightColEl = document.getElementById('obRightColumn');
@@ -422,8 +460,54 @@ export function createOrderBoardController(ctx) {
 
     header.appendChild(titleWrap);
 
+    const items = state.items[cat.id] || [];
+    const activeItems = [];
+    const inactiveItems = [];
+    items.forEach((it, idx) => {
+      if (itemHasOrderSpec(it)) activeItems.push({ item: it, idx });
+      else inactiveItems.push({ item: it, idx });
+    });
+
+    // Auto-expand when a category has 0 active items (e.g. fresh Next Week ready to fill out!)
+    if (activeItems.length === 0 && inactiveItems.length > 0 && !isCategoryInactivePrefTrue(cat.id)) {
+      setCategoryInactiveVisible(cat.id, true, false);
+    }
+    const isEditingInactiveHere =
+      Boolean(editingNameKey && editingNameKey.startsWith(`${cat.id}:`)) &&
+      inactiveItems.some((e) => `${cat.id}:${e.item.id}` === editingNameKey);
+
+    const showInactive =
+      activeItems.length === 0 || isCategoryInactivePrefTrue(cat.id) || isEditingInactiveHere;
+
+    if (activeItems.length > 0 && inactiveItems.length > 0) {
+      const inactPill = document.createElement('button');
+      inactPill.type = 'button';
+      inactPill.className = `cat-inactive-pill ${showInactive ? 'is-shown' : ''}`;
+      inactPill.setAttribute('aria-pressed', String(showInactive));
+      inactPill.title = showInactive
+        ? `Hide ${inactiveItems.length} inactive item${inactiveItems.length === 1 ? '' : 's'} in ${cat.title}`
+        : `Show ${inactiveItems.length} inactive item${inactiveItems.length === 1 ? '' : 's'} in ${cat.title}`;
+      inactPill.textContent = `Inactive (${inactiveItems.length})`;
+      inactPill.addEventListener('click', () => {
+        setCategoryInactiveVisible(cat.id, !showInactive);
+      });
+      titleWrap.appendChild(inactPill);
+    }
+
     const headerActions = document.createElement('div');
     headerActions.className = 'category-header-actions';
+
+    const sortOrgBtn = document.createElement('button');
+    sortOrgBtn.type = 'button';
+    sortOrgBtn.className = 'cat-sort-btn';
+    sortOrgBtn.title = `Reorganize permanent default sort order for ${cat.title}`;
+    sortOrgBtn.setAttribute('aria-label', `Reorganize default sort order for ${cat.title}`);
+    sortOrgBtn.appendChild(createSortArrowsSvg());
+    const sortLbl = document.createElement('span');
+    sortLbl.textContent = 'Sort';
+    sortOrgBtn.appendChild(sortLbl);
+    sortOrgBtn.addEventListener('click', () => openCategoryDefaultSortModal(cat.id));
+    headerActions.appendChild(sortOrgBtn);
 
     const swapColBtn = document.createElement('button');
     swapColBtn.type = 'button';
@@ -452,11 +536,51 @@ export function createOrderBoardController(ctx) {
     listEl.className = 'item-list';
     listEl.dataset.category = cat.id;
 
-    const items = state.items[cat.id] || [];
-    for (let idx = 0; idx < items.length; idx++) {
-      listEl.appendChild(renderItemRow(cat, items[idx], idx));
+    for (const entry of activeItems) {
+      listEl.appendChild(renderItemRow(cat, entry.item, entry.idx));
     }
     section.appendChild(listEl);
+
+    if (activeItems.length > 0 && inactiveItems.length > 0) {
+      const withStockCount = inactiveItems.filter(
+        ({ item: it }) => (it.freezerCases !== null && it.freezerCases > 0) || it.freezerPartial
+      ).length;
+
+      const toggleBar = document.createElement('button');
+      toggleBar.type = 'button';
+      toggleBar.className = `ob-inactive-divider-btn ${showInactive ? 'is-expanded' : ''}`;
+      toggleBar.setAttribute('aria-expanded', String(showInactive));
+      const arrow = showInactive ? '▾ Hide' : '▸ Show';
+      const leftSpan = document.createElement('span');
+      leftSpan.textContent = `${arrow} ${inactiveItems.length} inactive`;
+      toggleBar.appendChild(leftSpan);
+
+      if (!showInactive && withStockCount > 0) {
+        const stockSpan = document.createElement('span');
+        stockSpan.className = 'ob-inactive-stock-hint';
+        stockSpan.textContent = `${withStockCount} in freezer`;
+        toggleBar.appendChild(stockSpan);
+      }
+
+      toggleBar.addEventListener('click', () => {
+        setCategoryInactiveVisible(cat.id, !showInactive);
+      });
+      section.appendChild(toggleBar);
+    }
+
+    if (showInactive && inactiveItems.length > 0) {
+      const targetContainer = activeItems.length === 0 ? listEl : document.createElement('div');
+      if (activeItems.length > 0) {
+        targetContainer.className = 'item-list inactive-item-list';
+        targetContainer.dataset.category = cat.id;
+      }
+      for (const entry of inactiveItems) {
+        targetContainer.appendChild(renderItemRow(cat, entry.item, entry.idx));
+      }
+      if (activeItems.length > 0) {
+        section.appendChild(targetContainer);
+      }
+    }
 
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
@@ -464,6 +588,7 @@ export function createOrderBoardController(ctx) {
     addBtn.innerHTML = '<span>+</span><span>Add item</span>';
     addBtn.addEventListener('click', () => {
       if (!isUnlocked()) return;
+      setCategoryInactiveVisible(cat.id, true, false);
       const newItem = normalizeObItem(
         {
           id: uid(cat.id),
@@ -512,12 +637,22 @@ export function createOrderBoardController(ctx) {
     handle.addEventListener('pointerdown', (e) => startPointerDrag(e, cat.id, item.id, row));
     handle.addEventListener('keydown', (e) => {
       if (!e.altKey || !isUnlocked()) return;
-      if (e.key === 'ArrowUp' && index > 0) {
+      const listContainer = row.closest('.item-list');
+      if (!listContainer) return;
+      const groupIds = Array.from(listContainer.querySelectorAll('.ob-item-row')).map(
+        (el) => el.dataset.itemId
+      );
+      const pos = groupIds.indexOf(item.id);
+      if (pos === -1) return;
+      const isInactiveGroup = !itemHasOrderSpec(item);
+      if (e.key === 'ArrowUp' && pos > 0) {
         e.preventDefault();
-        reorderItem(cat.id, index, index - 1);
-      } else if (e.key === 'ArrowDown' && index < getState().items[cat.id].length - 1) {
+        [groupIds[pos - 1], groupIds[pos]] = [groupIds[pos], groupIds[pos - 1]];
+        reorderGroupItems(cat.id, groupIds, isInactiveGroup);
+      } else if (e.key === 'ArrowDown' && pos < groupIds.length - 1) {
         e.preventDefault();
-        reorderItem(cat.id, index, index + 1);
+        [groupIds[pos + 1], groupIds[pos]] = [groupIds[pos], groupIds[pos + 1]];
+        reorderGroupItems(cat.id, groupIds, isInactiveGroup);
       }
     });
     row.appendChild(handle);
@@ -609,23 +744,8 @@ export function createOrderBoardController(ctx) {
       } else {
         nameBtn.classList.add('is-unassigned');
       }
-      const nameTextSpan = document.createElement('span');
-      nameTextSpan.style.overflow = 'hidden';
-      nameTextSpan.style.textOverflow = 'ellipsis';
-      nameTextSpan.textContent = item.name || 'Untitled';
-      nameBtn.appendChild(nameTextSpan);
-
-      if (Number.isFinite(item.pinnedRank)) {
-        const pinSpan = document.createElement('span');
-        pinSpan.className = 'pin-badge';
-        pinSpan.title = 'Pinned custom sort spot';
-        pinSpan.appendChild(createPinSvg());
-        nameBtn.appendChild(pinSpan);
-      }
-
-      nameBtn.title = Number.isFinite(item.pinnedRank)
-        ? 'Pinned sort position — click to rename, or click edit icon to unpin'
-        : 'Click to rename product';
+      nameBtn.textContent = item.name || 'Untitled';
+      nameBtn.title = 'Click to rename product';
       nameBtn.addEventListener('click', () => {
         if (!isUnlocked()) return;
         ctx.closePopover();
@@ -1252,32 +1372,9 @@ export function createOrderBoardController(ctx) {
         </div>
 
         <div class="pop-section compact">
-          <span class="pop-label">Sort Position in ${escapeHtml(cat?.title || 'Category')}</span>
-          <div class="pop-select-row">
-            <select id="popObSortPinSelect" class="pop-select ${Number.isFinite(draft.pinnedRank) ? 'is-pinned-select' : ''}" aria-label="Sort position">
-              <option value="__AUTO__" ${!Number.isFinite(draft.pinnedRank) ? 'selected' : ''}>Auto (PO sort guide)</option>
-              ${
-                Number.isFinite(draft.pinnedRank)
-                  ? `<option value="__KEEP__" selected>📌 Pinned (${escapeHtml(describePinnedNeighbor(state.items[catId] || [], draft, { isWedContext: draft.orderSlot === 'order1' }))})</option>`
-                  : ''
-              }
-              <option value="__CURRENT__">📌 Pin current visual spot</option>
-              <option value="__TOP__">📌 Pin at top of ${escapeHtml(cat?.title || 'list')}</option>
-              ${getMasterSortedPeers(state.items[catId] || [], item.id, {
-                isWedContext: draft.orderSlot === 'order1',
-              })
-                .map(
-                  (peer) =>
-                    `<option value="${escapeAttr(peer.id)}">📌 Pin below: ${escapeHtml(peer.name)}</option>`
-                )
-                .join('')}
-            </select>
-            ${
-              Number.isFinite(draft.pinnedRank)
-                ? `<button type="button" class="chip-toggle compact" data-unpin-sort title="Unbind custom sort spot">Unpin</button>`
-                : ''
-            }
-          </div>
+          <button type="button" class="btn-secondary" style="width:100%; display:inline-flex; align-items:center; justify-content:center; gap:6px; font-size:0.77rem;" data-open-cat-sort-org>
+            <span>⇅ Reorganize ${escapeHtml(cat?.title || 'Category')} Default Sort…</span>
+          </button>
         </div>
 
         <div class="pop-footer compact">
@@ -1480,33 +1577,11 @@ export function createOrderBoardController(ctx) {
         });
       }
 
-      const sortPinSelect = popoverEl.querySelector('#popObSortPinSelect');
-      if (sortPinSelect) {
-        sortPinSelect.addEventListener('change', () => {
-          const val = sortPinSelect.value;
-          const catList = getState().items[catId] || [];
-          const isWedCtx = draft.orderSlot === 'order1';
-          if (val === '__AUTO__') {
-            draft.pinnedRank = null;
-          } else if (val === '__CURRENT__') {
-            const curIdx = catList.findIndex((i) => i.id === item.id);
-            draft.pinnedRank = computePinnedRankFromVisualIndex(catList, curIdx, {
-              isWedContext: isWedCtx,
-            });
-          } else if (val !== '__KEEP__') {
-            draft.pinnedRank = computePinnedRankRelativeToPeer(catList, item.id, val, {
-              isWedContext: isWedCtx,
-            });
-          }
-          renderItemBody();
-        });
-      }
-
-      const unpinBtn = popoverEl.querySelector('[data-unpin-sort]');
-      if (unpinBtn) {
-        unpinBtn.addEventListener('click', () => {
-          draft.pinnedRank = null;
-          renderItemBody();
+      const openSortOrgBtn = popoverEl.querySelector('[data-open-cat-sort-org]');
+      if (openSortOrgBtn) {
+        openSortOrgBtn.addEventListener('click', () => {
+          saveAndClose();
+          openCategoryDefaultSortModal(catId, item.id);
         });
       }
 
@@ -2054,48 +2129,55 @@ export function createOrderBoardController(ctx) {
     window.addEventListener('pointercancel', onUp);
   }
 
-  function pinObItemAtCurrentSpot(catId, itemId) {
-    if (!isUnlocked()) return;
+  function openCategoryDefaultSortModal(catId, highlightItemId = null) {
+    if (!isUnlocked() || !ctx.openSortOrganizerModal) return;
     const cat = getCategory(catId);
-    const list = getState().items[catId] || [];
-    const idx = list.findIndex((i) => i.id === itemId);
-    if (idx === -1) return;
-    const target = list[idx];
-    const isWedCtx = target.orderSlot === 'order1';
-    const newRank = computePinnedRankFromVisualIndex(list, idx, { isWedContext: isWedCtx });
-    ctx.mutateOb(() => {
-      const s = getState();
-      const itemNow = getItem(catId, itemId);
-      if (!itemNow) return;
-      itemNow.pinnedRank = newRank;
-      s.items[catId] = sortObCategoryItemsByPo(
-        s.items[catId] || [],
-        cat,
-        itemHasOrderSpec
-      );
-    }, `Pinned "${target.name}" sort spot`);
+    if (!cat) return;
+    const state = getState();
+    const list = state.items[catId] || [];
+    const day1 = getOrderDayLabel(state, 'order1');
+    const day2 = getOrderDayLabel(state, 'order2');
+    const pfgTitle = state.categories.find((c) => c.isPfg)?.title || 'PFG';
+
+    ctx.openSortOrganizerModal({
+      title: `Default Sort — ${cat.title}`,
+      subtitle: `Drag items (or use ↑ / ↓) to set their permanent default sort order in ${cat.title} whether active or inactive.`,
+      items: list,
+      category: cat,
+      highlightItemId,
+      getItemTag: (it) => {
+        if (!itemHasOrderSpec(it) || !it.orderSlot) return null;
+        if (it.orderSlot === 'order1') return { text: day1, colorClass: 'tag-orange' };
+        if (it.orderSlot === 'order2') return { text: day2, colorClass: 'tag-green' };
+        return { text: pfgTitle, colorClass: 'tag-blue' };
+      },
+      onSaveOrder: (orderedIds, { resetToFactory = false } = {}) => {
+        const rankById = new Map(orderedIds.map((id, idx) => [id, (idx + 1) * 10]));
+        ctx.mutateOb(() => {
+          const s = getState();
+          const curList = s.items[catId] || [];
+          for (const it of curList) {
+            it.pinnedRank = resetToFactory ? null : (rankById.get(it.id) ?? it.pinnedRank);
+          }
+          s.items[catId] = sortObCategoryItemsByPo(curList, getCategory(catId), itemHasOrderSpec);
+        }, resetToFactory ? `Reset ${cat.title} to PO sort guide` : `Saved default sort for ${cat.title}`);
+        if (ctx.reSortObCategoryAllWeeks) ctx.reSortObCategoryAllWeeks(catId);
+      },
+    });
   }
 
-  function reorderItem(catId, fromIndex, toIndex) {
-    if (!isUnlocked() || fromIndex === toIndex) return;
-    const movedItem = getState().items[catId]?.[fromIndex];
-    const movedId = movedItem?.id;
-    const movedName = movedItem?.name || 'item';
-    ctx.mutateOb(
-      () => {
-        const list = getState().items[catId];
-        const [moved] = list.splice(fromIndex, 1);
-        list.splice(toIndex, 0, moved);
-      },
-      `Moved "${movedName}"`,
-      movedId
-        ? {
-            label: 'Pin sort spot',
-            secondaryStyle: true,
-            onClick: () => pinObItemAtCurrentSpot(catId, movedId),
-          }
-        : null
-    );
+  function reorderGroupItems(catId, orderedGroupIds, isInactiveGroup) {
+    if (!isUnlocked()) return;
+    ctx.mutateOb(() => {
+      const list = getState().items[catId] || [];
+      const byId = new Map(list.map((i) => [i.id, i]));
+      const activeGroup = list.filter((i) => itemHasOrderSpec(i));
+      const inactiveGroup = list.filter((i) => !itemHasOrderSpec(i));
+      const reordered = orderedGroupIds.map((id) => byId.get(id)).filter(Boolean);
+      getState().items[catId] = isInactiveGroup
+        ? [...activeGroup, ...reordered]
+        : [...reordered, ...inactiveGroup];
+    });
   }
 
   function startPointerDrag(e, catId, itemId, rowEl) {
@@ -2191,7 +2273,14 @@ export function createOrderBoardController(ctx) {
       isDragging = false;
 
       if (finalIndex !== -1 && finalIndex !== fromIndex) {
-        reorderItem(catId, fromIndex, finalIndex);
+        const orderedGroupIds = Array.from(listEl.querySelectorAll('.ob-item-row')).map(
+          (el) => el.dataset.itemId
+        );
+        const draggedItem = getItem(catId, itemId);
+        const isInactiveGroup =
+          listEl.classList.contains('inactive-item-list') ||
+          (draggedItem ? !itemHasOrderSpec(draggedItem) : false);
+        reorderGroupItems(catId, orderedGroupIds, isInactiveGroup);
       } else {
         ctx.onInteractionSettled();
       }

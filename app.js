@@ -34,22 +34,24 @@ import {
   saveUpcomingWeeksStore,
   syncSharedPhysicalBackToCurrent,
   syncUpcomingWeeksInventory,
-} from './data.js?v=4';
+} from './data.js?v=5';
 import {
+  sortItemsByMasterOrder,
   sortMixedPalletsByPo,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=4';
+} from './po-sort.js?v=5';
 import {
   DEFAULT_BOARD_ID,
   DEFAULT_FIREBASE_URL,
   UnifiedSyncManager,
-} from './sync.js?v=4';
+} from './sync.js?v=5';
 import {
+  createDragSvg,
   createOrderBoardController,
   itemHasOrderSpec,
-} from './order-board-ui.js?v=4';
-import { createMixedPalletsController } from './mixed-pallets-ui.js?v=4';
-import { createSnapshotViewerController } from './snapshots-ui.js?v=4';
+} from './order-board-ui.js?v=5';
+import { createMixedPalletsController } from './mixed-pallets-ui.js?v=5';
+import { createSnapshotViewerController } from './snapshots-ui.js?v=5';
 
 // ---------- Local Per-Device Preference Keys (Never synced across devices) ----------
 const THEME_KEY = 'order-pallets:theme:v1';
@@ -162,6 +164,8 @@ const installAppBtn = document.getElementById('installAppBtn');
 
 const popoverBackdrop = document.getElementById('popoverBackdrop');
 const popoverEl = document.getElementById('popover');
+const sortOrgBackdrop = document.getElementById('sortOrgBackdrop');
+const sortOrgModalEl = document.getElementById('sortOrgModal');
 const toastEl = document.getElementById('toast');
 
 // ---------- Helpers ----------
@@ -416,6 +420,285 @@ popoverBackdrop.addEventListener('click', closePopover);
 window.addEventListener('resize', clampPopover);
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', clampPopover);
+}
+
+// ---------- Default Sort Organizer Modal (Order Board Categories & Mixed Pallets) ----------
+let isSortOrgDragging = false;
+
+function isSortOrganizerOpen() {
+  return Boolean(sortOrgModalEl && !sortOrgModalEl.hidden);
+}
+
+function closeSortOrganizerModal() {
+  if (!sortOrgModalEl || !sortOrgBackdrop) return;
+  sortOrgModalEl.hidden = true;
+  sortOrgBackdrop.hidden = true;
+  sortOrgModalEl.innerHTML = '';
+  isSortOrgDragging = false;
+  queueMicrotask(applyPendingRemoteIfSafe);
+}
+
+if (sortOrgBackdrop) {
+  sortOrgBackdrop.addEventListener('click', closeSortOrganizerModal);
+}
+
+function openSortOrganizerModal({
+  title,
+  subtitle = 'Drag items (or use ↑ / ↓) to set their permanent default sort order when active or inactive.',
+  items = [],
+  category = null,
+  highlightItemId = null,
+  getItemTag = null,
+  onSaveOrder,
+}) {
+  if (!isEditUnlocked || !sortOrgModalEl || !sortOrgBackdrop) return;
+  closePopover();
+
+  let draftItems = sortItemsByMasterOrder(items, category, { useFactoryPoOnly: false }).map((it) => ({
+    ...it,
+  }));
+  let useFactoryReset = false;
+
+  sortOrgBackdrop.hidden = false;
+  sortOrgModalEl.hidden = false;
+
+  const renderModal = (scrollToHighlight = false) => {
+    sortOrgModalEl.innerHTML = `
+      <header class="sort-org-header">
+        <div>
+          <h3 class="sort-org-title" id="sortOrgTitle">${escapeHtml(title)}</h3>
+          <div class="sort-org-subtitle">${escapeHtml(subtitle)}</div>
+        </div>
+        <button type="button" class="pop-close" data-sort-close aria-label="Close">&times;</button>
+      </header>
+
+      <div class="sort-org-list" id="sortOrgList" role="list"></div>
+
+      <footer class="sort-org-footer">
+        <button type="button" class="btn-secondary" data-sort-reset title="Revert list order to the built-in PO SKU sequence">Reset to PO Guide</button>
+        <div class="sort-org-footer-right">
+          <button type="button" class="btn-secondary" data-sort-close>Cancel</button>
+          <button type="button" class="btn-primary" data-sort-save>Save Default Sort</button>
+        </div>
+      </footer>
+    `;
+
+    for (const c of sortOrgModalEl.querySelectorAll('[data-sort-close]')) {
+      c.addEventListener('click', closeSortOrganizerModal);
+    }
+
+    const listEl = sortOrgModalEl.querySelector('#sortOrgList');
+
+    const refreshRankBadgesAndButtons = () => {
+      const rows = Array.from(listEl.querySelectorAll('.sort-org-row'));
+      rows.forEach((r, i) => {
+        const numEl = r.querySelector('.sort-org-rank');
+        if (numEl) numEl.textContent = `${i + 1}.`;
+        const upBtn = r.querySelector('[data-nudge="-1"]');
+        const downBtn = r.querySelector('[data-nudge="1"]');
+        if (upBtn) upBtn.disabled = i === 0;
+        if (downBtn) downBtn.disabled = i === rows.length - 1;
+      });
+    };
+
+    const nudgeDraftItem = (idx, delta) => {
+      const nextIdx = idx + delta;
+      if (nextIdx < 0 || nextIdx >= draftItems.length) return;
+      const prevScroll = listEl.scrollTop;
+      const [moved] = draftItems.splice(idx, 1);
+      draftItems.splice(nextIdx, 0, moved);
+      useFactoryReset = false;
+      renderModal(false);
+      const newListEl = sortOrgModalEl.querySelector('#sortOrgList');
+      if (newListEl) newListEl.scrollTop = prevScroll;
+    };
+
+    draftItems.forEach((it, idx) => {
+      const row = document.createElement('div');
+      row.className = `sort-org-row ${highlightItemId === it.id ? 'is-highlighted' : ''}`;
+      row.dataset.itemId = it.id;
+      row.setAttribute('role', 'listitem');
+
+      const handle = document.createElement('button');
+      handle.type = 'button';
+      handle.className = 'sort-org-handle';
+      handle.title = 'Drag up or down (or Alt+↑/↓)';
+      handle.setAttribute('aria-label', `Drag ${it.name}`);
+      handle.appendChild(createDragSvg());
+      handle.addEventListener('pointerdown', (ev) => startModalRowDrag(ev, row, listEl));
+      handle.addEventListener('keydown', (ev) => {
+        if (!ev.altKey) return;
+        if (ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          nudgeDraftItem(idx, -1);
+        } else if (ev.key === 'ArrowDown') {
+          ev.preventDefault();
+          nudgeDraftItem(idx, 1);
+        }
+      });
+      row.appendChild(handle);
+
+      const rankSpan = document.createElement('span');
+      rankSpan.className = 'sort-org-rank';
+      rankSpan.textContent = `${idx + 1}.`;
+      row.appendChild(rankSpan);
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'sort-org-name';
+      nameSpan.textContent = it.name || 'Untitled';
+      row.appendChild(nameSpan);
+
+      const tagInfo = getItemTag ? getItemTag(it) : null;
+      const tagSpan = document.createElement('span');
+      if (tagInfo && tagInfo.text) {
+        tagSpan.className = `sort-org-tag ${tagInfo.colorClass || ''}`;
+        tagSpan.textContent = tagInfo.text;
+      }
+      row.appendChild(tagSpan);
+
+      const nudges = document.createElement('div');
+      nudges.className = 'sort-org-nudges';
+
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'sort-nudge-btn';
+      upBtn.dataset.nudge = '-1';
+      upBtn.disabled = idx === 0;
+      upBtn.title = 'Move up';
+      upBtn.setAttribute('aria-label', `Move ${it.name} up`);
+      upBtn.textContent = '↑';
+      upBtn.addEventListener('click', () => nudgeDraftItem(idx, -1));
+      nudges.appendChild(upBtn);
+
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button';
+      downBtn.className = 'sort-nudge-btn';
+      downBtn.dataset.nudge = '1';
+      downBtn.disabled = idx === draftItems.length - 1;
+      downBtn.title = 'Move down';
+      downBtn.setAttribute('aria-label', `Move ${it.name} down`);
+      downBtn.textContent = '↓';
+      downBtn.addEventListener('click', () => nudgeDraftItem(idx, 1));
+      nudges.appendChild(downBtn);
+
+      row.appendChild(nudges);
+      listEl.appendChild(row);
+    });
+
+    function startModalRowDrag(e, rowEl, containerEl) {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (draftItems.length < 2) return;
+      e.preventDefault();
+
+      const rect = rowEl.getBoundingClientRect();
+      const offsetY = e.clientY - rect.top;
+
+      const ghost = rowEl.cloneNode(true);
+      ghost.classList.add('drag-ghost');
+      ghost.style.width = `${rect.width}px`;
+      ghost.style.left = `${rect.left}px`;
+      ghost.style.top = `${rect.top}px`;
+      document.body.appendChild(ghost);
+
+      rowEl.classList.add('is-placeholder');
+      document.body.classList.add('is-reordering');
+      isSortOrgDragging = true;
+
+      const onMove = (ev) => {
+        const cRect = containerEl.getBoundingClientRect();
+        const clampedTop = Math.max(cRect.top - 8, Math.min(cRect.bottom - rect.height + 8, ev.clientY - offsetY));
+        ghost.style.top = `${clampedTop}px`;
+
+        // Auto-scroll list container near top/bottom edges
+        if (ev.clientY < cRect.top + 34) {
+          containerEl.scrollTop -= 10;
+        } else if (ev.clientY > cRect.bottom - 34) {
+          containerEl.scrollTop += 10;
+        }
+
+        const ghostMidY = clampedTop + rect.height / 2;
+
+        let prev = rowEl.previousElementSibling;
+        while (prev) {
+          const pRect = prev.getBoundingClientRect();
+          if (ghostMidY < pRect.top + pRect.height / 2) {
+            containerEl.insertBefore(rowEl, prev);
+            prev = rowEl.previousElementSibling;
+          } else {
+            break;
+          }
+        }
+
+        let next = rowEl.nextElementSibling;
+        while (next) {
+          const nRect = next.getBoundingClientRect();
+          if (ghostMidY > nRect.top + nRect.height / 2) {
+            containerEl.insertBefore(rowEl, next.nextElementSibling);
+            next = rowEl.nextElementSibling;
+          } else {
+            break;
+          }
+        }
+        refreshRankBadgesAndButtons();
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+
+        rowEl.classList.remove('is-placeholder');
+        ghost.remove();
+        document.body.classList.remove('is-reordering');
+        isSortOrgDragging = false;
+
+        const byId = new Map(draftItems.map((i) => [i.id, i]));
+        const nextOrderedIds = Array.from(containerEl.querySelectorAll('.sort-org-row')).map(
+          (el) => el.dataset.itemId
+        );
+        const changed = nextOrderedIds.some((id, idx) => draftItems[idx]?.id !== id);
+        if (changed) {
+          draftItems = nextOrderedIds.map((id) => byId.get(id)).filter(Boolean);
+          useFactoryReset = false;
+        }
+        const prevScroll = containerEl.scrollTop;
+        renderModal(false);
+        const refreshedList = sortOrgModalEl.querySelector('#sortOrgList');
+        if (refreshedList) refreshedList.scrollTop = prevScroll;
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    }
+
+    sortOrgModalEl.querySelector('[data-sort-reset]').addEventListener('click', () => {
+      draftItems = sortItemsByMasterOrder(
+        draftItems.map((i) => ({ ...i, pinnedRank: null })),
+        category,
+        { useFactoryPoOnly: true }
+      );
+      useFactoryReset = true;
+      renderModal(false);
+    });
+
+    sortOrgModalEl.querySelector('[data-sort-save]').addEventListener('click', () => {
+      const orderedIds = draftItems.map((i) => i.id);
+      closeSortOrganizerModal();
+      if (onSaveOrder) {
+        onSaveOrder(orderedIds, { resetToFactory: useFactoryReset });
+      }
+    });
+
+    if (scrollToHighlight && highlightItemId) {
+      const targetRow = listEl.querySelector(`.sort-org-row[data-item-id="${CSS.escape(highlightItemId)}"]`);
+      if (targetRow) {
+        queueMicrotask(() => targetRow.scrollIntoView({ block: 'center' }));
+      }
+    }
+  };
+
+  renderModal(true);
 }
 
 // ---------- Rolling 5-Snapshot System (Clock-Cycle Daily Auto + Manual Anytime) ----------
@@ -1062,6 +1345,45 @@ function discardEmptyNewObItem(catId, itemId) {
   obController.render();
 }
 
+function reSortObCategoryAllWeeks(catId) {
+  const curCat = (obState.categories || []).find((c) => c.id === catId);
+  if (obState.items[catId]) {
+    obState.items[catId] = sortObCategoryItemsByPo(obState.items[catId], curCat, itemHasOrderSpec);
+    saveObState(obState);
+    if (syncManager) syncManager.schedulePushOb();
+  }
+  if (upcomingWeeksStore.weeks.length > 0) {
+    for (const wk of upcomingWeeksStore.weeks) {
+      const wCat = (wk.orderBoard.categories || []).find((c) => c.id === catId);
+      if (wk.orderBoard.items[catId]) {
+        wk.orderBoard.items[catId] = sortObCategoryItemsByPo(
+          wk.orderBoard.items[catId],
+          wCat,
+          itemHasOrderSpec
+        );
+      }
+    }
+    persistUpcomingWeeksAndSync();
+  }
+}
+
+function reSortMpAllWeeks() {
+  const curSorted = sortMixedPalletsByPo(mpState);
+  mpState.columns.left = curSorted.left;
+  mpState.columns.right = curSorted.right;
+  saveMpState(mpState);
+  if (syncManager) syncManager.schedulePushMp();
+
+  if (upcomingWeeksStore.weeks.length > 0) {
+    for (const wk of upcomingWeeksStore.weeks) {
+      const wSorted = sortMixedPalletsByPo(wk.mixedPallets);
+      wk.mixedPallets.columns.left = wSorted.left;
+      wk.mixedPallets.columns.right = wSorted.right;
+    }
+    persistUpcomingWeeksAndSync();
+  }
+}
+
 function undo() {
   if (!isEditUnlocked || !historyStack.length) return;
   closePopover();
@@ -1124,6 +1446,9 @@ const controllerCtx = {
   captureManualSnapshot: () => captureManualSnapshot('', false),
   updateSnapshotNote,
   deleteSnapshot,
+  openSortOrganizerModal,
+  reSortObCategoryAllWeeks,
+  reSortMpAllWeeks,
   positionPopover,
   clampPopover,
   closePopover,
@@ -1337,8 +1662,8 @@ lockPillBtn.addEventListener('click', () => openLockPopover(lockPillBtn));
 
 // ---------- Remote Sync Buffering & Popover ----------
 function canApplyRemoteNow() {
-  if (obController.isBusy() || mpController.isBusy()) return false;
-  if (!popoverEl.hidden) return false;
+  if (obController.isBusy() || mpController.isBusy() || isSortOrgDragging) return false;
+  if (!popoverEl.hidden || isSortOrganizerOpen()) return false;
   if (document.activeElement && document.activeElement.tagName === 'INPUT') return false;
   return true;
 }
@@ -1536,6 +1861,8 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape') {
     if (!popoverEl.hidden) {
       closePopover();
+    } else if (isSortOrganizerOpen()) {
+      closeSortOrganizerModal();
     } else if (snapshotViewer.isOpen()) {
       snapshotViewer.close();
     }
@@ -1577,7 +1904,7 @@ if ('serviceWorker' in navigator) {
       });
       return;
     }
-    navigator.serviceWorker.register('./sw.js?v=4').catch((err) => {
+    navigator.serviceWorker.register('./sw.js?v=5').catch((err) => {
       console.warn('Service worker registration failed:', err);
     });
   });

@@ -1,18 +1,18 @@
-const CACHE_NAME = 'order-progress-v4';
+const CACHE_NAME = 'order-progress-v5';
 const ASSETS = [
   './',
   './index.html',
   './pallet-list.html',
-  './styles.css?v=4',
-  './pallet-list.css?v=4',
-  './app.js?v=4',
-  './data.js?v=4',
-  './po-sort.js?v=4',
-  './sync.js?v=4',
-  './order-board-ui.js?v=4',
-  './mixed-pallets-ui.js?v=4',
-  './snapshots-ui.js?v=4',
-  './pallet-list.js?v=4',
+  './styles.css?v=5',
+  './pallet-list.css?v=5',
+  './app.js?v=5',
+  './data.js?v=5',
+  './po-sort.js?v=5',
+  './sync.js?v=5',
+  './order-board-ui.js?v=5',
+  './mixed-pallets-ui.js?v=5',
+  './snapshots-ui.js?v=5',
+  './pallet-list.js?v=5',
   './manifest.json?v=3',
   './icons/icon.svg?v=3',
   './icons/icon-maskable.svg?v=3',
@@ -38,6 +38,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Network-first with offline cache fallback so new GitHub Pages deploys appear on the very first reload!
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -45,17 +46,14 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const networkFetch = fetch(req)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || networkFetch;
-    })
+    fetch(req)
+      .then((res) => {
+        if (res && res.status === 200) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
   );
 });

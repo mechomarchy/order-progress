@@ -28,7 +28,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
   <!-- Omarchy Top Bar: View Mode Switcher | Global All/Open | Multi-Week Tabs | Snapshots | Flexoki Light/Dark | Sync & Lock -->
@@ -177,9 +177,18 @@
           <span class="pane-path">mixed-pallets</span>
         </div>
 
-        <button type="button" class="ctrl-btn sort-po-btn" id="mpSortPoBtn" title="Restore canonical PO sort order (Ordered > 0 sorted on left, unordered sorted on right)">
+        <button type="button" class="ctrl-btn sort-po-btn" id="mpSortPoBtn" title="Restore saved default sort order (Ordered > 0 on left, inactive on right)">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
           <span>Sort PO</span>
+        </button>
+
+        <button type="button" class="ctrl-btn edit-sort-btn" id="mpEditDefaultSortBtn" title="Open popup to reorganize the permanent default sort order for Mixed Pallets">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></svg>
+          <span>Default Sort</span>
+        </button>
+
+        <button type="button" class="ctrl-btn inactive-toggle-pill" id="mpToggleInactiveBtn" aria-pressed="false" title="Show or hide inactive (unordered) items on Mixed Pallets">
+          <span id="mpToggleInactiveLabel">Inactive</span>
         </button>
 
         <div class="order-chip chip-green mp-order-chip" aria-label="Mixed Pallets shipment information">
@@ -248,9 +257,13 @@
   <div class="popover-backdrop" id="popoverBackdrop" hidden></div>
   <div class="popover" id="popover" role="dialog" aria-modal="true" hidden></div>
 
+  <!-- Default Sort Organizer Modal (Reorganize permanent default sort for any category or Mixed Pallets) -->
+  <div class="sort-org-backdrop" id="sortOrgBackdrop" hidden></div>
+  <div class="sort-org-modal" id="sortOrgModal" role="dialog" aria-modal="true" aria-labelledby="sortOrgTitle" hidden></div>
+
   <!-- Subtle Toast Notification -->
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=4"></script>
+  <script type="module" src="./app.js?v=5"></script>
 </body>
 </html>
