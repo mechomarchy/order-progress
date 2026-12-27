@@ -239,31 +239,43 @@ export function getUsfPoRank(name) {
   return UNKNOWN_PO_RANK;
 }
 
+export function getEffectiveUsfPoRank(itemOrName) {
+  if (itemOrName && typeof itemOrName === 'object') {
+    if (Number.isFinite(itemOrName.pinnedRank)) {
+      return Number(itemOrName.pinnedRank);
+    }
+    return getUsfPoRank(itemOrName.name);
+  }
+  return getUsfPoRank(itemOrName);
+}
+
 /**
  * Computes sort tuple [groupRank, itemPoRank] for an Order Board item inside a category:
  * - Active (ordered) items always appear above inactive (unassigned) items:
  *     groupRank 0 = WED ('order1'), 1 = THURS ('order2'), 2 = PFG ('pfg')
  * - Inactive (unassigned) items appear below active items:
- *     groupRank 10 = Wednesday default items (kept together in WED PO order),
- *     groupRank 11 = All other unassigned items (in canonical USF/PFG PO order).
+ *     groupRank 10 = Unpinned Wednesday default items (kept together in WED PO order),
+ *     groupRank 11 = All other unassigned items (in canonical USF/PFG PO or pinned order).
  */
 export function getObItemSortTuple(item, category, hasSpec) {
+  const hasPin = Number.isFinite(item?.pinnedRank);
   if (hasSpec && item.orderSlot) {
     if (item.orderSlot === 'order1') {
+      if (hasPin) return [0, Number(item.pinnedRank)];
       const wedRank = getWednesdayRank(item.name, item.id);
       return [0, wedRank !== null ? wedRank : getUsfPoRank(item.name)];
     }
     if (item.orderSlot === 'order2') {
-      return [1, getUsfPoRank(item.name)];
+      return [1, getEffectiveUsfPoRank(item)];
     }
-    return [2, getUsfPoRank(item.name)];
+    return [2, getEffectiveUsfPoRank(item)];
   }
 
-  if (!category?.isPfg) {
+  if (!category?.isPfg && !hasPin) {
     const wedRank = getWednesdayRank(item.name, item.id);
     if (wedRank !== null) return [10, wedRank];
   }
-  return [11, getUsfPoRank(item.name)];
+  return [11, getEffectiveUsfPoRank(item)];
 }
 
 export function compareTuples(a, b) {
@@ -332,13 +344,132 @@ export function isMpRowBlank(item) {
 }
 
 /**
+ * Computes a clean numeric `pinnedRank` for an item at `targetIdx` inside `list`
+ * based on its immediate visual neighbors above and below.
+ */
+function roundRank(n) {
+  return Math.round(n * 10000) / 10000;
+}
+
+function getAnchorBaseRank(item, isWedContext = false) {
+  if (!item) return UNKNOWN_PO_RANK;
+  if (Number.isFinite(item.pinnedRank)) return Number(item.pinnedRank);
+  if (isWedContext) {
+    const wr = getWednesdayRank(item.name, item.id);
+    if (wr !== null) return wr;
+  }
+  return getUsfPoRank(item.name);
+}
+
+export function computePinnedRankFromVisualIndex(list, targetIdx, { isWedContext = false } = {}) {
+  const items = list || [];
+  if (targetIdx < 0 || targetIdx >= items.length) return 500;
+
+  let prevRank = null;
+  for (let i = targetIdx - 1; i >= 0; i--) {
+    if (isMpRowBlank(items[i])) continue;
+    const r = getAnchorBaseRank(items[i], isWedContext);
+    if (r !== UNKNOWN_PO_RANK) {
+      prevRank = r;
+      break;
+    }
+  }
+
+  let nextRank = null;
+  for (let i = targetIdx + 1; i < items.length; i++) {
+    if (isMpRowBlank(items[i])) continue;
+    const r = getAnchorBaseRank(items[i], isWedContext);
+    if (r !== UNKNOWN_PO_RANK) {
+      nextRank = r;
+      break;
+    }
+  }
+
+  if (prevRank !== null && nextRank !== null) {
+    if (prevRank < nextRank) return roundRank((prevRank + nextRank) / 2);
+    return roundRank(prevRank + 0.5);
+  }
+  if (prevRank !== null) return roundRank(prevRank + 5);
+  if (nextRank !== null) return roundRank(nextRank - 5);
+  return 500;
+}
+
+/**
+ * Returns the master sorted sequence of peer items (excluding `excludeId` and blank rows)
+ * for building a "Pin sort spot: After <Product>" selector in popovers.
+ */
+export function getMasterSortedPeers(allItems, excludeId = null, { isWedContext = false } = {}) {
+  return (allItems || [])
+    .filter((it) => it && it.id !== excludeId && !isMpRowBlank(it) && String(it.name || '').trim())
+    .map((item, idx) => ({
+      item,
+      idx,
+      rank: getAnchorBaseRank(item, isWedContext),
+    }))
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+    .map((e) => e.item);
+}
+
+/**
+ * Computes a `pinnedRank` placing an item at `'__TOP__'` or immediately after `afterItemId`
+ * in the master sorted peer sequence.
+ */
+export function computePinnedRankRelativeToPeer(allItems, targetId, anchorSpec, { isWedContext = false } = {}) {
+  if (!anchorSpec || anchorSpec === '__AUTO__') return null;
+  const peers = getMasterSortedPeers(allItems, targetId, { isWedContext });
+  if (peers.length === 0) return 500;
+
+  if (anchorSpec === '__TOP__') {
+    const firstR = getAnchorBaseRank(peers[0], isWedContext);
+    return roundRank((firstR !== UNKNOWN_PO_RANK ? firstR : 10) - 5);
+  }
+
+  const afterIdx = peers.findIndex((p) => p.id === anchorSpec);
+  if (afterIdx === -1) return null;
+
+  const prevR = getAnchorBaseRank(peers[afterIdx], isWedContext);
+  const basePrev = prevR !== UNKNOWN_PO_RANK ? prevR : 620 + afterIdx * 5;
+
+  let nextR = null;
+  for (let i = afterIdx + 1; i < peers.length; i++) {
+    const r = getAnchorBaseRank(peers[i], isWedContext);
+    if (r !== UNKNOWN_PO_RANK) {
+      nextR = r;
+      break;
+    }
+  }
+
+  if (nextR !== null && nextR > basePrev) {
+    return roundRank((basePrev + nextR) / 2);
+  }
+  return roundRank(basePrev + 2.5);
+}
+
+/**
+ * Describes where a pinned item currently sits relative to its master peers (e.g. "after Pecan Pie").
+ */
+export function describePinnedNeighbor(allItems, item, { isWedContext = false } = {}) {
+  if (!item || !Number.isFinite(item.pinnedRank)) return '';
+  const peers = getMasterSortedPeers(allItems, item.id, { isWedContext });
+  if (peers.length === 0) return 'Pinned';
+  const r = Number(item.pinnedRank);
+  let prevPeer = null;
+  for (const p of peers) {
+    const pr = getAnchorBaseRank(p, isWedContext);
+    if (pr <= r) prevPeer = p;
+    else break;
+  }
+  return prevPeer ? `after ${prevPeer.name}` : `before ${peers[0].name}`;
+}
+
+/**
  * Smart single-item insertion into a Mixed Pallets column (`left` or `right`):
- * Inserts `item` into `list` right before the first item with a strictly higher PO rank,
+ * Inserts `item` into `list` right before the first item with a strictly higher PO/pinned rank,
  * leaving any manually moved neighbors undisturbed.
  */
 export function insertMpItemInPoOrder(list, item) {
   const without = (list || []).filter((i) => i.id !== item.id);
-  const rank = getUsfPoRank(item.name);
+  const rank = getEffectiveUsfPoRank(item);
 
   let insertAt = without.length;
   // Keep any trailing blank draft row at the very bottom
@@ -349,7 +480,7 @@ export function insertMpItemInPoOrder(list, item) {
   if (rank !== UNKNOWN_PO_RANK) {
     for (let i = 0; i < insertAt; i++) {
       if (isMpRowBlank(without[i])) continue;
-      const otherRank = getUsfPoRank(without[i].name);
+      const otherRank = getEffectiveUsfPoRank(without[i]);
       if (otherRank > rank) {
         insertAt = i;
         break;
@@ -363,8 +494,8 @@ export function insertMpItemInPoOrder(list, item) {
 
 /**
  * Full restore-default-sort for Mixed Pallets:
- * - Left column  = All items with Ordered > 0, sorted top-to-bottom in canonical USF PO order
- * - Right column = All items with no Ordered quantity, sorted top-to-bottom in canonical USF PO order
+ * - Left column  = All items with Ordered > 0, sorted top-to-bottom in canonical USF PO (+ pinned) order
+ * - Right column = All items with no Ordered quantity, sorted top-to-bottom in canonical USF PO (+ pinned) order
  */
 export function sortMixedPalletsByPo(mpState) {
   const all = [
@@ -380,9 +511,9 @@ export function sortMixedPalletsByPo(mpState) {
     if (isMpRowBlank(item)) {
       blanks.push(item);
     } else if (isMpItemActive(item)) {
-      active.push({ item, idx, rank: getUsfPoRank(item.name) });
+      active.push({ item, idx, rank: getEffectiveUsfPoRank(item) });
     } else {
-      inactive.push({ item, idx, rank: getUsfPoRank(item.name) });
+      inactive.push({ item, idx, rank: getEffectiveUsfPoRank(item) });
     }
   });
 

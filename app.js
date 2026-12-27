@@ -34,22 +34,22 @@ import {
   saveUpcomingWeeksStore,
   syncSharedPhysicalBackToCurrent,
   syncUpcomingWeeksInventory,
-} from './data.js?v=3';
+} from './data.js?v=4';
 import {
   sortMixedPalletsByPo,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=3';
+} from './po-sort.js?v=4';
 import {
   DEFAULT_BOARD_ID,
   DEFAULT_FIREBASE_URL,
   UnifiedSyncManager,
-} from './sync.js?v=3';
+} from './sync.js?v=4';
 import {
   createOrderBoardController,
   itemHasOrderSpec,
-} from './order-board-ui.js?v=3';
-import { createMixedPalletsController } from './mixed-pallets-ui.js?v=3';
-import { createSnapshotViewerController } from './snapshots-ui.js?v=3';
+} from './order-board-ui.js?v=4';
+import { createMixedPalletsController } from './mixed-pallets-ui.js?v=4';
+import { createSnapshotViewerController } from './snapshots-ui.js?v=4';
 
 // ---------- Local Per-Device Preference Keys (Never synced across devices) ----------
 const THEME_KEY = 'order-pallets:theme:v1';
@@ -306,6 +306,18 @@ function showToast(message, showUndo = false, customAction = null) {
   span.textContent = message;
   toastEl.appendChild(span);
 
+  if (customAction) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = customAction.secondaryStyle ? 'toast-action' : 'toast-undo';
+    btn.textContent = customAction.label;
+    btn.addEventListener('click', () => {
+      toastEl.hidden = true;
+      customAction.onClick();
+    });
+    toastEl.appendChild(btn);
+  }
+
   if (showUndo && historyStack.length > 0) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -316,22 +328,12 @@ function showToast(message, showUndo = false, customAction = null) {
       undo();
     });
     toastEl.appendChild(btn);
-  } else if (customAction) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'toast-undo';
-    btn.textContent = customAction.label;
-    btn.addEventListener('click', () => {
-      toastEl.hidden = true;
-      customAction.onClick();
-    });
-    toastEl.appendChild(btn);
   }
 
   toastEl.hidden = false;
   toastTimer = setTimeout(() => {
     toastEl.hidden = true;
-  }, 4400);
+  }, 5400);
 }
 
 function getViewportHeight() {
@@ -556,6 +558,13 @@ function createAndSelectUpcomingWeek() {
   const templateMp = lastStaged ? lastStaged.mixedPallets : mpState;
 
   const created = createUpcomingWeekEntry(templateOb, templateMp);
+  for (const cat of created.orderBoard.categories || []) {
+    created.orderBoard.items[cat.id] = sortObCategoryItemsByPo(
+      created.orderBoard.items[cat.id] || [],
+      cat,
+      itemHasOrderSpec
+    );
+  }
   upcomingWeeksStore.weeks.push(created);
   syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
   persistUpcomingWeeksAndSync();
@@ -979,7 +988,7 @@ function syncViewedWeekBackAndForward(viewed) {
   persistUpcomingWeeksAndSync();
 }
 
-function mutateOb(fn, toastMessage = null) {
+function mutateOb(fn, toastMessage = null, customAction = null) {
   if (!isEditUnlocked) return;
   const viewed = getViewedWeekEntry();
   if (!viewed) {
@@ -999,10 +1008,10 @@ function mutateOb(fn, toastMessage = null) {
   refreshPrevWeekLookup();
   renderWeeksUI();
   obController.render();
-  if (toastMessage) showToast(toastMessage, true);
+  if (toastMessage) showToast(toastMessage, true, customAction);
 }
 
-function mutateMp(fn, toastMessage = null) {
+function mutateMp(fn, toastMessage = null, customAction = null) {
   if (!isEditUnlocked) return;
   const viewed = getViewedWeekEntry();
   if (!viewed) {
@@ -1022,7 +1031,7 @@ function mutateMp(fn, toastMessage = null) {
   refreshPrevWeekLookup();
   renderWeeksUI();
   mpController.render();
-  if (toastMessage) showToast(toastMessage, true);
+  if (toastMessage) showToast(toastMessage, true, customAction);
 }
 
 function persistMpSilent() {
@@ -1568,7 +1577,7 @@ if ('serviceWorker' in navigator) {
       });
       return;
     }
-    navigator.serviceWorker.register('./sw.js?v=3').catch((err) => {
+    navigator.serviceWorker.register('./sw.js?v=4').catch((err) => {
       console.warn('Service worker registration failed:', err);
     });
   });

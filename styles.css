@@ -3325,6 +3325,90 @@ body.is-readonly .cell-num-input.is-empty {
   gap: 10px;
 }
 
+/* Pinned Sort Spot Indicator & Popover Select */
+.pin-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  opacity: 0.78;
+  margin-left: auto;
+  padding-left: 4px;
+  flex-shrink: 0;
+}
+
+.mp-product-name-wrap .pin-badge {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.mp-product-name-wrap.has-prev-wip .pin-badge {
+  right: 50px;
+}
+
+.mp-product-name-wrap.is-pinned .cell-name-input {
+  padding-right: 22px;
+}
+
+.mp-product-name-wrap.is-pinned.has-prev-wip .cell-name-input {
+  padding-right: 66px;
+}
+
+body.is-readonly .pin-badge {
+  display: none !important;
+}
+
+.pop-select-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pop-select {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border: 1px solid var(--border-ctrl);
+  border-radius: var(--radius-ctrl);
+  background: var(--bg-input);
+  color: var(--fg-primary);
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0 8px;
+  cursor: pointer;
+}
+
+.pop-select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.pop-select.is-pinned-select {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.toast-action {
+  border: 1px solid var(--ink-yellow-border);
+  background: var(--ink-yellow-bg);
+  color: var(--ink-yellow);
+  font-weight: 800;
+  font-size: 0.75rem;
+  padding: 3px 9px;
+  border-radius: var(--radius-ctrl);
+  cursor: pointer;
+}
+
+.toast-action:hover {
+  border-color: var(--ink-yellow);
+}
+
 .toast-undo {
   border: 1px solid var(--accent);
   background: var(--accent);

@@ -68,40 +68,72 @@ export function createDefaultObState() {
     },
     items: {
       breads: [
-        { id: 'breads-mult', name: 'Mult', freezerCases: 9, freezerPartial: false, orderSlot: 'order2', useStandardPallets: true, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
-        { id: 'breads-foc', name: 'Foc ½', freezerCases: 1, freezerPartial: true, orderSlot: 'order2', useStandardPallets: true, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 1, completed: true, aheadTallies: 0 },
-        { id: 'breads-sourdo', name: 'Sourdo', freezerCases: 22, freezerPartial: true, orderSlot: 'order2', useStandardPallets: true, standardPallets: 2, useCaseCounts: false, caseCounts: [], completedTallies: 1, completed: false, aheadTallies: 0 },
+        { id: 'breads-mult', name: 'Multigrain', freezerCases: 9, freezerPartial: false, orderSlot: 'order2', useStandardPallets: true, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'breads-foc', name: 'Focaccia 1/2', freezerCases: 1, freezerPartial: true, orderSlot: 'order2', useStandardPallets: true, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 1, completed: true, aheadTallies: 0 },
+        { id: 'breads-sourdo', name: 'Sourdough', freezerCases: 22, freezerPartial: true, orderSlot: 'order2', useStandardPallets: true, standardPallets: 2, useCaseCounts: false, caseCounts: [], completedTallies: 1, completed: false, aheadTallies: 0 },
         { id: 'breads-pullman', name: 'Pullman', freezerCases: 4, freezerPartial: true, orderSlot: 'order2', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 24, done: true }], completedTallies: 0, completed: true, aheadTallies: 0 },
         { id: 'breads-homestyle', name: 'Homestyle', freezerCases: 0, freezerPartial: false, orderSlot: 'order2', useStandardPallets: true, standardPallets: 2, useCaseCounts: false, caseCounts: [], completedTallies: 2, completed: true, aheadTallies: 0 },
-        { id: 'breads-tono', name: 'Tono', freezerCases: 23, freezerPartial: true, orderSlot: 'order2', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 40, done: false }, { cases: 23, done: false }], completedTallies: 0, completed: false, aheadTallies: 0 },
-        { id: 'breads-thickcut', name: 'Thick cut', freezerCases: 0, freezerPartial: false, orderSlot: 'order2', useStandardPallets: true, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 1, completed: true, aheadTallies: 0 },
-        { id: 'breads-marble', name: 'Marble', freezerCases: 0, freezerPartial: true, orderSlot: 'order2', useStandardPallets: true, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 1, completed: true, aheadTallies: 0 },
+        { id: 'breads-tono', name: 'Tono Focaccia', freezerCases: 23, freezerPartial: true, orderSlot: 'order2', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 40, done: false }, { cases: 23, done: false }], completedTallies: 0, completed: false, aheadTallies: 0 },
         { id: 'breads-brioche', name: '2# Brioche', freezerCases: 0, freezerPartial: true, orderSlot: 'order2', useStandardPallets: true, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 1, completed: true, aheadTallies: 0 },
+        { id: 'breads-marble', name: 'Marble', freezerCases: 0, freezerPartial: true, orderSlot: 'order2', useStandardPallets: true, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 1, completed: true, aheadTallies: 0 },
+        { id: 'breads-thickcut', name: 'Thick Cut', freezerCases: 0, freezerPartial: false, orderSlot: 'order2', useStandardPallets: true, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 1, completed: true, aheadTallies: 0 },
+        { id: 'breads-ciabatta', name: 'Ciabatta', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'breads-minibrioche', name: 'Mini Brioche', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'breads-jalapeno', name: 'Jalapeno Cheddar', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'breads-pide', name: 'Turkish Pide', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'breads-ccwheat', name: 'C&C Wheat', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'breads-ccwhite', name: 'C&C White', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'breads-cinncobb', name: 'Cinnamon Cobb', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'breads-vienna', name: 'Vienna', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'breads-briochepullman', name: 'Brioche Pullman', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
       ],
       buns: [
         { id: 'buns-house', name: 'House', freezerCases: 23, freezerPartial: true, orderSlot: 'order1', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 30, done: false }, { cases: 24, done: false }], completedTallies: 0, completed: false, aheadTallies: 0 },
         { id: 'buns-lincoln', name: 'Lincoln', freezerCases: 9, freezerPartial: true, orderSlot: 'order1', useStandardPallets: true, standardPallets: 15, useCaseCounts: false, caseCounts: [], completedTallies: 14, completed: false, aheadTallies: 0 },
         { id: 'buns-redcow', name: 'Red Cow', freezerCases: 8, freezerPartial: false, orderSlot: 'order1', useStandardPallets: true, standardPallets: 5, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
         { id: 'buns-willy', name: 'Willy', freezerCases: 0, freezerPartial: true, orderSlot: 'order1', useStandardPallets: true, standardPallets: 3, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
-        { id: 'buns-lincslider', name: 'Linc. Slider', freezerCases: 13, freezerPartial: true, orderSlot: 'order2', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 30, done: true }], completedTallies: 0, completed: true, aheadTallies: 0 },
+        { id: 'buns-lincslider', name: 'Lincoln Slider', freezerCases: 13, freezerPartial: true, orderSlot: 'order2', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 30, done: true }], completedTallies: 0, completed: true, aheadTallies: 0 },
+        { id: 'buns-gourmetbrioche', name: 'Gourmet Brioche', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'buns-focsquare', name: 'Focaccia Square', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'buns-brioche24', name: '2.4oz Brioche', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'buns-briocheslider', name: 'Brioche Slider', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'buns-muddycow', name: 'Muddy Cow', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
       ],
       cakes: [
-        { id: 'cakes-brownie', name: 'Brownie', freezerCases: 8, freezerPartial: false, orderSlot: 'order2', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 28, done: true }], completedTallies: 0, completed: true, aheadTallies: 0 },
+        { id: 'cakes-brownie', name: 'Crave Brownie', freezerCases: 8, freezerPartial: false, orderSlot: 'order2', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 28, done: true }], completedTallies: 0, completed: true, aheadTallies: 0 },
         { id: 'cakes-almond', name: '6" Almond', freezerCases: 10, freezerPartial: true, orderSlot: 'order2', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 64, done: true }], completedTallies: 0, completed: true, aheadTallies: 0 },
-        { id: 'cakes-chzcake', name: 'Chzcake', freezerCases: 43, freezerPartial: false, orderSlot: 'order2', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 45, done: false }], completedTallies: 0, completed: false, aheadTallies: 0 },
         { id: 'cakes-tiramisu', name: 'Tiramisu', freezerCases: 6, freezerPartial: false, orderSlot: 'order2', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 32, done: false }], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-chzcake', name: 'Cheesecake', freezerCases: 43, freezerPartial: false, orderSlot: 'order2', useStandardPallets: false, standardPallets: 1, useCaseCounts: true, caseCounts: [{ cases: 45, done: false }], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-white6', name: '6" White Cake', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-indchz', name: 'Ind Cheesecake', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-tower', name: 'Crave Tower', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-raspstreusel', name: 'Raspberry Streusel', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-raspscone', name: 'Raspberry Scone', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-caramelpecan', name: 'Caramel Pecan', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-lava2', name: '2oz Lava', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-lava4', name: '4oz Lava', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-sevenlayer', name: 'Seven Layer', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-coffeecake', name: 'Coffee Cake Loaf', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-coconut', name: 'Coconut', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-triplechoc', name: 'Triple Chocolate', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'cakes-monkey', name: 'Monkey Bread', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
       ],
       rolls: [
-        { id: 'rolls-sub', name: 'Sub', freezerCases: 3, freezerPartial: true, orderSlot: 'order1', useStandardPallets: true, standardPallets: 4, useCaseCounts: false, caseCounts: [], completedTallies: 2, completed: false, aheadTallies: 0 },
+        { id: 'rolls-sub', name: '6" Sub', freezerCases: 3, freezerPartial: true, orderSlot: 'order1', useStandardPallets: true, standardPallets: 4, useCaseCounts: false, caseCounts: [], completedTallies: 2, completed: false, aheadTallies: 0 },
         { id: 'rolls-cuban', name: 'Cuban', freezerCases: 2, freezerPartial: false, orderSlot: 'order2', useStandardPallets: true, standardPallets: 2, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
-        { id: 'rolls-whdinner', name: 'Wh. Dinner', freezerCases: 9, freezerPartial: true, orderSlot: 'order2', useStandardPallets: true, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 1, completed: true, aheadTallies: 0 },
-        { id: 'rolls-parhogi', name: 'Par Hogi', freezerCases: 2, freezerPartial: true, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
-        { id: 'rolls-parker', name: 'Parker', freezerCases: 10, freezerPartial: true, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'rolls-whdinner', name: 'White Dinner Roll', freezerCases: 9, freezerPartial: true, orderSlot: 'order2', useStandardPallets: true, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 1, completed: true, aheadTallies: 0 },
+        { id: 'rolls-lobster', name: 'Lobster Roll', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'rolls-milkbread', name: 'Milk Bread', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'rolls-biscuit', name: 'Biscuit', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'rolls-parhogi', name: 'Par Hoagie', freezerCases: 2, freezerPartial: true, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'rolls-parker', name: 'Parkerhouse', freezerCases: 10, freezerPartial: true, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'rolls-cranberry', name: 'Cranberry Roll', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
       ],
       pfg: [
-        { id: 'pfg-muddy', name: 'Muddy', freezerCases: 25, freezerPartial: false, orderSlot: 'pfg', useStandardPallets: true, standardPallets: 7, useCaseCounts: false, caseCounts: [], completedTallies: 6, completed: false, aheadTallies: 0 },
-        { id: 'pfg-sesame', name: 'Sesame', freezerCases: 6, freezerPartial: true, orderSlot: 'pfg', useStandardPallets: true, standardPallets: 2, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
-        { id: 'pfg-foc', name: 'Foc ½', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'pfg-sesame', name: 'Muddy Cow Sesame', freezerCases: 6, freezerPartial: true, orderSlot: 'pfg', useStandardPallets: true, standardPallets: 2, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'pfg-muddy', name: 'Muddy Cow', freezerCases: 25, freezerPartial: false, orderSlot: 'pfg', useStandardPallets: true, standardPallets: 7, useCaseCounts: false, caseCounts: [], completedTallies: 6, completed: false, aheadTallies: 0 },
+        { id: 'pfg-foc', name: 'Focaccia 1/2', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
+        { id: 'pfg-jalapeno', name: 'Jalapeno Cheddar', freezerCases: null, freezerPartial: false, orderSlot: null, useStandardPallets: false, standardPallets: 1, useCaseCounts: false, caseCounts: [], completedTallies: 0, completed: false, aheadTallies: 0 },
       ],
     },
   };
@@ -151,6 +183,10 @@ export function normalizeObItem(raw, categoryId, isSeparateCustomer = null) {
     completedTallies,
     completed,
     aheadTallies: Math.max(0, parseInt(raw?.aheadTallies, 10) || 0),
+    pinnedRank:
+      raw?.pinnedRank !== null && raw?.pinnedRank !== undefined && raw?.pinnedRank !== '' && Number.isFinite(Number(raw.pinnedRank))
+        ? Number(raw.pinnedRank)
+        : null,
   };
   if (raw?.freezerManual) out.freezerManual = true;
   return out;
@@ -351,6 +387,10 @@ export function normalizeMpItem(raw) {
     onHandPartial,
     completed: Boolean(raw?.completed),
     pallet,
+    pinnedRank:
+      raw?.pinnedRank !== null && raw?.pinnedRank !== undefined && raw?.pinnedRank !== '' && Number.isFinite(Number(raw.pinnedRank))
+        ? Number(raw.pinnedRank)
+        : null,
   };
   if (raw?.onHandManual) out.onHandManual = true;
   return out;
@@ -546,6 +586,7 @@ export function createUpcomingWeekEntry(templateObState, templateMpState, { labe
           completedTallies: 0,
           completed: false,
           aheadTallies: 0,
+          pinnedRank: it.pinnedRank ?? null,
         };
       });
   }
@@ -575,6 +616,7 @@ export function createUpcomingWeekEntry(templateObState, templateMpState, { labe
           onHandPartial: leftover.onHandPartial,
           completed: false,
           pallet: null,
+          pinnedRank: it.pinnedRank ?? null,
         });
       });
 
@@ -638,6 +680,7 @@ export function syncSharedPhysicalBackToCurrent(currentOb, currentMp, editedWeek
               freezerCases: srcItem.freezerCases,
               freezerPartial: srcItem.freezerPartial,
               orderSlot: null,
+              pinnedRank: srcItem.pinnedRank ?? null,
             },
             curCat.id,
             curCat.isPfg
@@ -647,6 +690,10 @@ export function syncSharedPhysicalBackToCurrent(currentOb, currentMp, editedWeek
       } else {
         if (match.name !== cleanName) {
           match.name = cleanName;
+          obChanged = true;
+        }
+        if ((match.pinnedRank ?? null) !== (srcItem.pinnedRank ?? null)) {
+          match.pinnedRank = srcItem.pinnedRank ?? null;
           obChanged = true;
         }
         // Physical walk-in freezer cases are shared live across weeks!
@@ -684,6 +731,7 @@ export function syncSharedPhysicalBackToCurrent(currentOb, currentMp, editedWeek
           onHandPartial: srcItem.onHandPartial,
           completed: false,
           pallet: null,
+          pinnedRank: srcItem.pinnedRank ?? null,
         })
       );
       delete srcItem.onHandManual;
@@ -691,6 +739,10 @@ export function syncSharedPhysicalBackToCurrent(currentOb, currentMp, editedWeek
     } else {
       if (match.name !== cleanName) {
         match.name = cleanName;
+        mpChanged = true;
+      }
+      if ((match.pinnedRank ?? null) !== (srcItem.pinnedRank ?? null)) {
+        match.pinnedRank = srcItem.pinnedRank ?? null;
         mpChanged = true;
       }
       // If an item is NOT ordered on This Week, its On Hand is pure physical inventory — sync both ways!
@@ -828,14 +880,20 @@ export function syncUpcomingWeeksInventory(currentOb, currentMp, store) {
             )
           );
           changed = true;
-        } else if (!match.freezerManual) {
-          if (
-            match.freezerCases !== prevItem.freezerCases ||
-            match.freezerPartial !== prevItem.freezerPartial
-          ) {
-            match.freezerCases = prevItem.freezerCases;
-            match.freezerPartial = prevItem.freezerPartial;
+        } else {
+          if ((match.pinnedRank ?? null) !== (prevItem.pinnedRank ?? null)) {
+            match.pinnedRank = prevItem.pinnedRank ?? null;
             changed = true;
+          }
+          if (!match.freezerManual) {
+            if (
+              match.freezerCases !== prevItem.freezerCases ||
+              match.freezerPartial !== prevItem.freezerPartial
+            ) {
+              match.freezerCases = prevItem.freezerCases;
+              match.freezerPartial = prevItem.freezerPartial;
+              changed = true;
+            }
           }
         }
       }
@@ -867,26 +925,32 @@ export function syncUpcomingWeeksInventory(currentOb, currentMp, store) {
           })
         );
         changed = true;
-      } else if (!match.onHandManual) {
-        if (
-          match.onHand !== leftover.onHand ||
-          match.onHandPartial !== leftover.onHandPartial
-        ) {
-          const wasMet =
-            match.ordered !== null &&
-            match.ordered > 0 &&
-            match.onHand !== null &&
-            match.onHand >= match.ordered;
-          match.onHand = leftover.onHand;
-          match.onHandPartial = leftover.onHandPartial;
-          const nowMet =
-            match.ordered !== null &&
-            match.ordered > 0 &&
-            match.onHand !== null &&
-            match.onHand >= match.ordered;
-          if (nowMet && !match.completed) match.completed = true;
-          else if (wasMet && !nowMet) match.completed = false;
+      } else {
+        if ((match.pinnedRank ?? null) !== (prevItem.pinnedRank ?? null)) {
+          match.pinnedRank = prevItem.pinnedRank ?? null;
           changed = true;
+        }
+        if (!match.onHandManual) {
+          if (
+            match.onHand !== leftover.onHand ||
+            match.onHandPartial !== leftover.onHandPartial
+          ) {
+            const wasMet =
+              match.ordered !== null &&
+              match.ordered > 0 &&
+              match.onHand !== null &&
+              match.onHand >= match.ordered;
+            match.onHand = leftover.onHand;
+            match.onHandPartial = leftover.onHandPartial;
+            const nowMet =
+              match.ordered !== null &&
+              match.ordered > 0 &&
+              match.onHand !== null &&
+              match.onHand >= match.ordered;
+            if (nowMet && !match.completed) match.completed = true;
+            else if (wasMet && !nowMet) match.completed = false;
+            changed = true;
+          }
         }
       }
     }

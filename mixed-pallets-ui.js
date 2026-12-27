@@ -10,17 +10,22 @@ import {
   parseOnHandInput,
   parsePalletNumber,
   uid,
-} from './data.js?v=3';
+} from './data.js?v=4';
 import {
+  computePinnedRankFromVisualIndex,
+  computePinnedRankRelativeToPeer,
+  describePinnedNeighbor,
+  getMasterSortedPeers,
   insertMpItemInPoOrder,
   isMpItemActive,
   sortMixedPalletsByPo,
-} from './po-sort.js?v=3';
+} from './po-sort.js?v=4';
 import {
   createCheckSvg,
   createDragSvg,
   createPencilSvg,
-} from './order-board-ui.js?v=3';
+  createPinSvg,
+} from './order-board-ui.js?v=4';
 
 const FIELD_ORDER = ['name', 'ordered', 'onHand', 'pallet'];
 
@@ -547,6 +552,15 @@ export function createMixedPalletsController(ctx) {
       nameWrap.appendChild(wipBtn);
     }
 
+    if (Number.isFinite(item.pinnedRank)) {
+      nameWrap.classList.add('is-pinned');
+      const pinSpan = document.createElement('span');
+      pinSpan.className = 'pin-badge';
+      pinSpan.title = 'Pinned custom sort spot';
+      pinSpan.appendChild(createPinSvg());
+      nameWrap.appendChild(pinSpan);
+    }
+
     row.appendChild(nameWrap);
 
     const orderedInput = document.createElement('input');
@@ -756,6 +770,41 @@ export function createMixedPalletsController(ctx) {
         </div>
 
         <div class="pop-section">
+          <span class="pop-label">Sort Position on Mixed Pallets</span>
+          <div class="pop-select-row">
+            <select id="popMpSortPinSelect" class="pop-select ${Number.isFinite(draft.pinnedRank) ? 'is-pinned-select' : ''}" aria-label="Sort position">
+              <option value="__AUTO__" ${!Number.isFinite(draft.pinnedRank) ? 'selected' : ''}>Auto (PO sort guide)</option>
+              ${
+                Number.isFinite(draft.pinnedRank)
+                  ? `<option value="__KEEP__" selected>📌 Pinned (${escapeHtml(
+                      describePinnedNeighbor(
+                        [...(getState().columns.left || []), ...(getState().columns.right || [])],
+                        draft
+                      )
+                    )})</option>`
+                  : ''
+              }
+              <option value="__CURRENT__">📌 Pin current visual spot</option>
+              <option value="__TOP__">📌 Pin at top of Mixed Pallets</option>
+              ${getMasterSortedPeers(
+                [...(getState().columns.left || []), ...(getState().columns.right || [])],
+                item.id
+              )
+                .map(
+                  (peer) =>
+                    `<option value="${escapeAttr(peer.id)}">📌 Pin below: ${escapeHtml(peer.name)}</option>`
+                )
+                .join('')}
+            </select>
+            ${
+              Number.isFinite(draft.pinnedRank)
+                ? `<button type="button" class="chip-toggle compact" data-unpin-mp-sort title="Unbind custom sort spot">Unpin</button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div class="pop-section">
           <button type="button" class="chip-toggle ${draft.completed ? 'active-check' : ''}" data-toggle-done style="width:100%;">
             ${draft.completed ? '✓ Marked Complete' : 'Mark Complete'}
           </button>
@@ -800,6 +849,35 @@ export function createMixedPalletsController(ctx) {
         });
       }
 
+      const sortPinSelect = popoverEl.querySelector('#popMpSortPinSelect');
+      if (sortPinSelect) {
+        sortPinSelect.addEventListener('change', () => {
+          syncDraftInputs();
+          const val = sortPinSelect.value;
+          const s = getState();
+          const allMp = [...(s.columns.left || []), ...(s.columns.right || [])];
+          if (val === '__AUTO__') {
+            draft.pinnedRank = null;
+          } else if (val === '__CURRENT__') {
+            const colList = s.columns[colKey] || [];
+            const curIdx = colList.findIndex((i) => i.id === item.id);
+            draft.pinnedRank = computePinnedRankFromVisualIndex(colList, curIdx);
+          } else if (val !== '__KEEP__') {
+            draft.pinnedRank = computePinnedRankRelativeToPeer(allMp, item.id, val);
+          }
+          renderEditBody();
+        });
+      }
+
+      const unpinBtn = popoverEl.querySelector('[data-unpin-mp-sort]');
+      if (unpinBtn) {
+        unpinBtn.addEventListener('click', () => {
+          syncDraftInputs();
+          draft.pinnedRank = null;
+          renderEditBody();
+        });
+      }
+
       popoverEl.querySelector('[data-toggle-done]').addEventListener('click', () => {
         syncDraftInputs();
         draft.completed = !draft.completed;
@@ -828,6 +906,7 @@ export function createMixedPalletsController(ctx) {
           onHandPartial: draft.onHandPartial,
           completed: draft.completed,
           pallet: draft.pallet,
+          pinnedRank: draft.pinnedRank ?? null,
           onHandManual:
             item.onHandManual ||
             Boolean(onHandChanged && ctx.isViewingUpcomingWeek && ctx.isViewingUpcomingWeek()),
@@ -840,8 +919,9 @@ export function createMixedPalletsController(ctx) {
 
         const wasActive = isMpItemActive(item);
         const nowActive = isMpItemActive(nextItem);
+        const pinChanged = (item.pinnedRank ?? null) !== (nextItem.pinnedRank ?? null);
         let targetCol = draft.column;
-        let autoPoPlace = false;
+        let autoPoPlace = pinChanged;
         if (!userManuallyPickedColumn && wasActive !== nowActive) {
           targetCol = nowActive ? 'left' : 'right';
           autoPoPlace = true;
@@ -1012,15 +1092,53 @@ export function createMixedPalletsController(ctx) {
   }
 
   // ---------- Drag-and-Drop ----------
+  function pinMpItemAtCurrentSpot(itemId) {
+    if (!isUnlocked()) return;
+    const s = getState();
+    let foundCol = null;
+    let foundIdx = -1;
+    for (const col of ['left', 'right']) {
+      const idx = (s.columns[col] || []).findIndex((i) => i.id === itemId);
+      if (idx !== -1) {
+        foundCol = col;
+        foundIdx = idx;
+        break;
+      }
+    }
+    if (!foundCol || foundIdx === -1) return;
+    const target = s.columns[foundCol][foundIdx];
+    const newRank = computePinnedRankFromVisualIndex(s.columns[foundCol], foundIdx);
+    ctx.mutateMp(() => {
+      const st = getState();
+      const itemNow = (st.columns[foundCol] || []).find((i) => i.id === itemId);
+      if (!itemNow) return;
+      itemNow.pinnedRank = newRank;
+      st.columns[foundCol] = insertMpItemInPoOrder(st.columns[foundCol], itemNow);
+    }, `Pinned "${target.name || 'item'}" sort spot`);
+  }
+
   function nudgeItem(colKey, index, delta) {
     const nextIndex = index + delta;
     const list = getState().columns[colKey];
     if (nextIndex < 0 || nextIndex >= list.length) return;
-    ctx.mutateMp(() => {
-      const s = getState();
-      const [moved] = s.columns[colKey].splice(index, 1);
-      s.columns[colKey].splice(nextIndex, 0, moved);
-    });
+    const movedItem = list[index];
+    const movedId = movedItem?.id;
+    const movedName = movedItem?.name || 'item';
+    ctx.mutateMp(
+      () => {
+        const s = getState();
+        const [moved] = s.columns[colKey].splice(index, 1);
+        s.columns[colKey].splice(nextIndex, 0, moved);
+      },
+      `Moved "${movedName}"`,
+      movedId
+        ? {
+            label: 'Pin sort spot',
+            secondaryStyle: true,
+            onClick: () => pinMpItemAtCurrentSpot(movedId),
+          }
+        : null
+    );
   }
 
   function moveItemToColumn(fromCol, itemId, toCol) {
@@ -1156,11 +1274,20 @@ export function createMixedPalletsController(ctx) {
         'L:' + nextLeft.map((i) => i.id).join(',') + '|R:' + nextRight.map((i) => i.id).join(',');
 
       if (nextKey !== initialOrderKey) {
-        ctx.mutateMp(() => {
-          const st = getState();
-          st.columns.left = nextLeft;
-          st.columns.right = nextRight;
-        });
+        const draggedName = byId.get(itemId)?.name || 'item';
+        ctx.mutateMp(
+          () => {
+            const st = getState();
+            st.columns.left = nextLeft;
+            st.columns.right = nextRight;
+          },
+          `Moved "${draggedName}"`,
+          {
+            label: 'Pin sort spot',
+            secondaryStyle: true,
+            onClick: () => pinMpItemAtCurrentSpot(itemId),
+          }
+        );
       } else {
         render();
         ctx.onInteractionSettled();
@@ -1282,7 +1409,16 @@ export function renderMixedPalletsSnapshotPane(mpState, filter = 'all') {
       nameBox.className = 'snap-static-name';
       nameBox.textContent = item.name || '—';
       nameWrap.appendChild(nameBox);
-      row.appendChild(nameWrap);
+      if (Number.isFinite(item.pinnedRank)) {
+      nameWrap.classList.add('is-pinned');
+      const pinSpan = document.createElement('span');
+      pinSpan.className = 'pin-badge';
+      pinSpan.title = 'Pinned custom sort spot';
+      pinSpan.appendChild(createPinSvg());
+      nameWrap.appendChild(pinSpan);
+    }
+
+    row.appendChild(nameWrap);
 
       const ordBox = document.createElement('div');
       ordBox.className = `snap-static-num is-ordered ${item.ordered === null ? 'is-empty' : ''}`;

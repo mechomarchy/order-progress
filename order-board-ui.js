@@ -7,12 +7,16 @@ import {
   normalizeObCategory,
   normalizeObItem,
   uid,
-} from './data.js?v=3';
+} from './data.js?v=4';
 import {
+  computePinnedRankFromVisualIndex,
+  computePinnedRankRelativeToPeer,
+  describePinnedNeighbor,
   getDefaultOrderSlotForItem,
+  getMasterSortedPeers,
   relocateObItemInPoOrder,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=3';
+} from './po-sort.js?v=4';
 
 // ---------- Shared SVG Builders ----------
 export function createTallySvg(count) {
@@ -117,6 +121,18 @@ export function createDragSvg() {
     c.setAttribute('r', '1.3');
     svg.appendChild(c);
   }
+  return svg;
+}
+
+export function createPinSvg() {
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('width', '11');
+  svg.setAttribute('height', '11');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = '<path d="M16 3a1 1 0 0 1 .7 1.7L15 6.4V11l2.7 2.7a1 1 0 0 1-.7 1.7H13v6a1 1 0 1 1-2 0v-6H7a1 1 0 0 1-.7-1.7L9 11V6.4L7.3 4.7A1 1 0 0 1 8 3h8z"/>';
   return svg;
 }
 
@@ -553,8 +569,14 @@ export function createOrderBoardController(ctx) {
         const trimmed = input.value.trim();
         if (save && trimmed && trimmed !== item.name) {
           ctx.mutateOb(() => {
+            const s = getState();
             const target = getItem(cat.id, item.id);
             if (target) target.name = trimmed;
+            s.items[cat.id] = sortObCategoryItemsByPo(
+              s.items[cat.id] || [],
+              getCategory(cat.id),
+              itemHasOrderSpec
+            );
           });
         } else if (!item.name && (!save || !trimmed)) {
           ctx.discardEmptyNewObItem(cat.id, item.id);
@@ -587,8 +609,23 @@ export function createOrderBoardController(ctx) {
       } else {
         nameBtn.classList.add('is-unassigned');
       }
-      nameBtn.textContent = item.name || 'Untitled';
-      nameBtn.title = 'Click to rename product';
+      const nameTextSpan = document.createElement('span');
+      nameTextSpan.style.overflow = 'hidden';
+      nameTextSpan.style.textOverflow = 'ellipsis';
+      nameTextSpan.textContent = item.name || 'Untitled';
+      nameBtn.appendChild(nameTextSpan);
+
+      if (Number.isFinite(item.pinnedRank)) {
+        const pinSpan = document.createElement('span');
+        pinSpan.className = 'pin-badge';
+        pinSpan.title = 'Pinned custom sort spot';
+        pinSpan.appendChild(createPinSvg());
+        nameBtn.appendChild(pinSpan);
+      }
+
+      nameBtn.title = Number.isFinite(item.pinnedRank)
+        ? 'Pinned sort position — click to rename, or click edit icon to unpin'
+        : 'Click to rename product';
       nameBtn.addEventListener('click', () => {
         if (!isUnlocked()) return;
         ctx.closePopover();
@@ -1214,6 +1251,35 @@ export function createOrderBoardController(ctx) {
           </div>
         </div>
 
+        <div class="pop-section compact">
+          <span class="pop-label">Sort Position in ${escapeHtml(cat?.title || 'Category')}</span>
+          <div class="pop-select-row">
+            <select id="popObSortPinSelect" class="pop-select ${Number.isFinite(draft.pinnedRank) ? 'is-pinned-select' : ''}" aria-label="Sort position">
+              <option value="__AUTO__" ${!Number.isFinite(draft.pinnedRank) ? 'selected' : ''}>Auto (PO sort guide)</option>
+              ${
+                Number.isFinite(draft.pinnedRank)
+                  ? `<option value="__KEEP__" selected>📌 Pinned (${escapeHtml(describePinnedNeighbor(state.items[catId] || [], draft, { isWedContext: draft.orderSlot === 'order1' }))})</option>`
+                  : ''
+              }
+              <option value="__CURRENT__">📌 Pin current visual spot</option>
+              <option value="__TOP__">📌 Pin at top of ${escapeHtml(cat?.title || 'list')}</option>
+              ${getMasterSortedPeers(state.items[catId] || [], item.id, {
+                isWedContext: draft.orderSlot === 'order1',
+              })
+                .map(
+                  (peer) =>
+                    `<option value="${escapeAttr(peer.id)}">📌 Pin below: ${escapeHtml(peer.name)}</option>`
+                )
+                .join('')}
+            </select>
+            ${
+              Number.isFinite(draft.pinnedRank)
+                ? `<button type="button" class="chip-toggle compact" data-unpin-sort title="Unbind custom sort spot">Unpin</button>`
+                : ''
+            }
+          </div>
+        </div>
+
         <div class="pop-footer compact">
           <button type="button" class="btn-danger-ghost" data-delete-item>Delete</button>
           <button type="button" class="btn-primary" data-save-item>Save</button>
@@ -1414,6 +1480,36 @@ export function createOrderBoardController(ctx) {
         });
       }
 
+      const sortPinSelect = popoverEl.querySelector('#popObSortPinSelect');
+      if (sortPinSelect) {
+        sortPinSelect.addEventListener('change', () => {
+          const val = sortPinSelect.value;
+          const catList = getState().items[catId] || [];
+          const isWedCtx = draft.orderSlot === 'order1';
+          if (val === '__AUTO__') {
+            draft.pinnedRank = null;
+          } else if (val === '__CURRENT__') {
+            const curIdx = catList.findIndex((i) => i.id === item.id);
+            draft.pinnedRank = computePinnedRankFromVisualIndex(catList, curIdx, {
+              isWedContext: isWedCtx,
+            });
+          } else if (val !== '__KEEP__') {
+            draft.pinnedRank = computePinnedRankRelativeToPeer(catList, item.id, val, {
+              isWedContext: isWedCtx,
+            });
+          }
+          renderItemBody();
+        });
+      }
+
+      const unpinBtn = popoverEl.querySelector('[data-unpin-sort]');
+      if (unpinBtn) {
+        unpinBtn.addEventListener('click', () => {
+          draft.pinnedRank = null;
+          renderItemBody();
+        });
+      }
+
       popoverEl.querySelector('[data-delete-item]').addEventListener('click', () => {
         const removedName = item.name || 'item';
         ctx.closePopover();
@@ -1458,28 +1554,19 @@ export function createOrderBoardController(ctx) {
           draft.completed = draft.completedTallies >= draft.standardPallets;
         }
 
-        const wasActive = itemHasOrderSpec(item);
-        const prevSlot = item.orderSlot;
         const normalized = normalizeObItem(draft, catId, isPfg);
-        const nowActive = itemHasOrderSpec(normalized);
-        const shouldRelocate =
-          wasActive !== nowActive ||
-          prevSlot !== normalized.orderSlot ||
-          item.name !== normalized.name;
 
         ctx.mutateOb(() => {
           const s = getState();
           const list = s.items[catId];
           const idx = list.findIndex((i) => i.id === itemId);
           if (idx !== -1) list[idx] = normalized;
-          if (shouldRelocate) {
-            s.items[catId] = relocateObItemInPoOrder(
-              s.items[catId],
-              normalized.id,
-              getCategory(catId),
-              itemHasOrderSpec
-            );
-          }
+          // Always keep active items sorted first-to-last on top and inactive items sorted first-to-last below
+          s.items[catId] = sortObCategoryItemsByPo(
+            s.items[catId] || [],
+            getCategory(catId),
+            itemHasOrderSpec
+          );
         });
         ctx.closePopover();
       };
@@ -1770,8 +1857,10 @@ export function createOrderBoardController(ctx) {
       ctx.mutateOb(() => {
         const s = getState();
         for (const cat of s.categories) {
+          let touched = false;
           for (const item of s.items[cat.id] || []) {
             if (item.orderSlot === slot) {
+              touched = true;
               item.orderSlot = null;
               item.useStandardPallets = false;
               item.standardPallets = 1;
@@ -1781,6 +1870,13 @@ export function createOrderBoardController(ctx) {
               item.completed = false;
               if (clearAhead) item.aheadTallies = 0;
             }
+          }
+          if (touched) {
+            s.items[cat.id] = sortObCategoryItemsByPo(
+              s.items[cat.id] || [],
+              cat,
+              itemHasOrderSpec
+            );
           }
         }
         if (clearHeader) {
@@ -1958,13 +2054,48 @@ export function createOrderBoardController(ctx) {
     window.addEventListener('pointercancel', onUp);
   }
 
+  function pinObItemAtCurrentSpot(catId, itemId) {
+    if (!isUnlocked()) return;
+    const cat = getCategory(catId);
+    const list = getState().items[catId] || [];
+    const idx = list.findIndex((i) => i.id === itemId);
+    if (idx === -1) return;
+    const target = list[idx];
+    const isWedCtx = target.orderSlot === 'order1';
+    const newRank = computePinnedRankFromVisualIndex(list, idx, { isWedContext: isWedCtx });
+    ctx.mutateOb(() => {
+      const s = getState();
+      const itemNow = getItem(catId, itemId);
+      if (!itemNow) return;
+      itemNow.pinnedRank = newRank;
+      s.items[catId] = sortObCategoryItemsByPo(
+        s.items[catId] || [],
+        cat,
+        itemHasOrderSpec
+      );
+    }, `Pinned "${target.name}" sort spot`);
+  }
+
   function reorderItem(catId, fromIndex, toIndex) {
     if (!isUnlocked() || fromIndex === toIndex) return;
-    ctx.mutateOb(() => {
-      const list = getState().items[catId];
-      const [moved] = list.splice(fromIndex, 1);
-      list.splice(toIndex, 0, moved);
-    });
+    const movedItem = getState().items[catId]?.[fromIndex];
+    const movedId = movedItem?.id;
+    const movedName = movedItem?.name || 'item';
+    ctx.mutateOb(
+      () => {
+        const list = getState().items[catId];
+        const [moved] = list.splice(fromIndex, 1);
+        list.splice(toIndex, 0, moved);
+      },
+      `Moved "${movedName}"`,
+      movedId
+        ? {
+            label: 'Pin sort spot',
+            secondaryStyle: true,
+            onClick: () => pinObItemAtCurrentSpot(catId, movedId),
+          }
+        : null
+    );
   }
 
   function startPointerDrag(e, catId, itemId, rowEl) {
