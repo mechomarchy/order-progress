@@ -15,14 +15,14 @@
       }
     } catch {}
   </script>
-  <link rel="manifest" href="./manifest.json?v=1" />
-  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=1" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=1" />
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1" />
+  <link rel="manifest" href="./manifest.json?v=3" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=3" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=3" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=3" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./pallet-list.css?v=1" />
+  <link rel="stylesheet" href="./pallet-list.css?v=3" />
 </head>
 <body>
   <header class="toolbar" aria-label="Pallet count print controls">
@@ -34,10 +34,10 @@
 
       <div class="order-tabs" role="tablist" aria-label="Switch order">
         <button type="button" class="order-tab tab-orange" data-order-tab="order1" role="tab">
-          <span>WED</span><span class="tab-date" id="tabDateOrder1"></span>
+          <span id="tabLabelOrder1">WED</span><span class="tab-date" id="tabDateOrder1"></span>
         </button>
         <button type="button" class="order-tab tab-green" data-order-tab="order2" role="tab">
-          <span>THURS</span><span class="tab-date" id="tabDateOrder2"></span>
+          <span id="tabLabelOrder2">THURS</span><span class="tab-date" id="tabDateOrder2"></span>
         </button>
         <button type="button" class="order-tab tab-blue" data-order-tab="pfg" role="tab">
           <span id="tabLabelPfg">PFG</span><span class="tab-date" id="tabDatePfg"></span>
@@ -139,6 +139,6 @@
     </main>
   </div>
 
-  <script type="module" src="./pallet-list.js?v=1"></script>
+  <script type="module" src="./pallet-list.js?v=3"></script>
 </body>
 </html>

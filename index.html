@@ -21,31 +21,46 @@
       }
     } catch {}
   </script>
-  <link rel="manifest" href="./manifest.json?v=1" />
-  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=1" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=1" />
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1" />
+  <link rel="manifest" href="./manifest.json?v=3" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg?v=3" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=3" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=3" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=1" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
 </head>
 <body>
-  <!-- Omarchy Top Bar: View Mode Switcher | Snapshots | Flexoki Light/Dark | Sync & Lock -->
-  <header class="omarchy-bar" aria-label="Workspace navigation, snapshots, theme, and sync">
-    <div class="bar-group bar-views" role="tablist" aria-label="Workspace view mode">
-      <button type="button" class="bar-btn view-tab" id="viewOrderBtn" data-view-btn="order" role="tab" aria-selected="false" title="Order Board full view (Alt+1)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
-        <span>Order Board</span>
-      </button>
-      <button type="button" class="bar-btn view-tab is-active" id="viewSplitBtn" data-view-btn="split" role="tab" aria-selected="true" title="Split screen: Order Board on left, Mixed Pallets on right (Alt+2)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
-        <span>Split</span>
-      </button>
-      <button type="button" class="bar-btn view-tab" id="viewMixedBtn" data-view-btn="mixed" role="tab" aria-selected="false" title="Mixed Pallets full view (Alt+3)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
-        <span>Mixed Pallets</span>
-      </button>
+  <!-- Omarchy Top Bar: View Mode Switcher | Global All/Open | Multi-Week Tabs | Snapshots | Flexoki Light/Dark | Sync & Lock -->
+  <header class="omarchy-bar" aria-label="Workspace navigation, global filter, weeks, snapshots, theme, and sync">
+    <div class="bar-group bar-left-cluster">
+      <div class="bar-group bar-views" role="tablist" aria-label="Workspace view mode">
+        <button type="button" class="bar-btn view-tab" id="viewOrderBtn" data-view-btn="order" role="tab" aria-selected="false" title="Order Board full view (Alt+1)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+          <span>Order Board</span>
+        </button>
+        <button type="button" class="bar-btn view-tab is-active" id="viewSplitBtn" data-view-btn="split" role="tab" aria-selected="true" title="Split screen: Order Board on left, Mixed Pallets on right (Alt+2)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+          <span>Split</span>
+        </button>
+        <button type="button" class="bar-btn view-tab" id="viewMixedBtn" data-view-btn="mixed" role="tab" aria-selected="false" title="Mixed Pallets full view (Alt+3)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+          <span>Mixed Pallets</span>
+        </button>
+      </div>
+
+      <span class="bar-sep" aria-hidden="true"></span>
+
+      <!-- Global All / Open Filter (strictly personal to this computer — never changes other devices) -->
+      <div class="filter-pills global-filter-pills" id="globalFilterPills" role="group" aria-label="Global All or Open filter">
+        <button type="button" class="ctrl-btn active" data-global-filter="all" title="Show all items on both boards (saved locally on this computer)">All</button>
+        <button type="button" class="ctrl-btn" data-global-filter="open" title="Show only open / unfinished items on both boards (saved locally on this computer)">Open</button>
+      </div>
+
+      <span class="bar-sep" id="weekBarSep" aria-hidden="true" hidden></span>
+
+      <!-- Multi-Week Workspace Switcher (Current Live Week + Staged Upcoming Weeks) -->
+      <div class="week-tabs-rail" id="weekTabsRail" role="tablist" aria-label="Weekly order workspaces" hidden></div>
     </div>
 
     <div class="bar-group bar-actions">
@@ -88,6 +103,9 @@
     </div>
   </header>
 
+  <!-- Staged Upcoming Week Banner (visible only while viewing/editing a staged future week) -->
+  <div class="staged-week-banner" id="stagedWeekBanner" hidden></div>
+
   <!-- Tiled Hyprland-Style Workspace: Order Board (Left) + Mixed Pallets (Right) -->
   <main class="workspace-grid" id="workspaceGrid" data-view="split">
     <!-- LEFT WINDOW PANE: ORDER BOARD -->
@@ -98,48 +116,45 @@
           <span class="pane-path">order-board</span>
         </div>
 
-        <div class="filter-pills" id="obFilterPills" role="group" aria-label="Order Board filter">
-          <button type="button" class="ctrl-btn active" data-ob-filter="all">All</button>
-          <button type="button" class="ctrl-btn" data-ob-filter="open">Open</button>
-        </div>
+        <button type="button" class="ctrl-btn sort-po-btn" id="obSortPoBtn" title="Restore canonical PO sort order in all categories (active items on top in PO order, unassigned below)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+          <span>Sort PO</span>
+        </button>
 
         <div class="order-chips" aria-label="Weekly orders">
-          <!-- WED (Orange) -->
-          <div class="order-chip chip-orange" id="obOrderChip1" data-ob-order-filter="order1" title="Click WED to filter to Wednesday's order">
-            <button type="button" class="chip-label-btn ink-orange" data-ob-filter-btn="order1" title="Highlight Wednesday's order">WED</button>
-            <input type="text" class="chip-input chip-date ink-orange" id="obOrder1Ship" aria-label="Wednesday Ship Date" placeholder="Ship" autocomplete="off" spellcheck="false" />
+          <!-- Order 1 (Orange — defaults to WED, editable day of week) -->
+          <div class="order-chip chip-orange" id="obOrderChip1" data-ob-order-filter="order1" title="Click dot or chip border to highlight Order 1">
+            <button type="button" class="chip-filter-dot dot-orange" data-ob-filter-btn="order1" title="Highlight this order" aria-label="Highlight Order 1"></button>
+            <input type="text" class="chip-input chip-day ink-orange" id="obOrder1Day" aria-label="Order 1 Day of Week" value="WED" placeholder="WED" maxlength="8" autocomplete="off" spellcheck="false" title="Day of week (click to edit for holiday shifts, e.g. TUES)" />
+            <input type="text" class="chip-input chip-date ink-orange" id="obOrder1Ship" aria-label="Order 1 Ship Date" placeholder="Ship" autocomplete="off" spellcheck="false" />
             <span class="chip-sep" aria-hidden="true">PO</span>
-            <input type="text" class="chip-input chip-po ink-orange" id="obOrder1Po" aria-label="Wednesday PO Number" placeholder="PO #" autocomplete="off" spellcheck="false" />
-            <a href="./pallet-list.html?order=order1" class="chip-icon-btn ink-orange" title="Open printable WED pallet count list" aria-label="Open printable WED pallet count list">
+            <input type="text" class="chip-input chip-po ink-orange" id="obOrder1Po" aria-label="Order 1 PO Number" placeholder="PO #" autocomplete="off" spellcheck="false" />
+            <a href="./pallet-list.html?order=order1" class="chip-icon-btn ink-orange" title="Open printable Order 1 pallet count list" aria-label="Open printable Order 1 pallet count list">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
             </a>
-            <button type="button" class="chip-icon-btn chip-clear-btn" data-ob-clear-order="order1" title="Clear WED pallet numbers for a new week" aria-label="Clear WED pallet numbers">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
-            </button>
           </div>
 
-          <!-- THURS (Green) -->
-          <div class="order-chip chip-green" id="obOrderChip2" data-ob-order-filter="order2" title="Click THURS to filter to Thursday's order">
-            <button type="button" class="chip-label-btn ink-green" data-ob-filter-btn="order2" title="Highlight Thursday's order">THURS</button>
-            <input type="text" class="chip-input chip-date ink-green" id="obOrder2Ship" aria-label="Thursday Ship Date" placeholder="Ship" autocomplete="off" spellcheck="false" />
+          <!-- Order 2 (Green — defaults to THURS, editable day of week) -->
+          <div class="order-chip chip-green" id="obOrderChip2" data-ob-order-filter="order2" title="Click dot or chip border to highlight Order 2">
+            <button type="button" class="chip-filter-dot dot-green" data-ob-filter-btn="order2" title="Highlight this order" aria-label="Highlight Order 2"></button>
+            <input type="text" class="chip-input chip-day ink-green" id="obOrder2Day" aria-label="Order 2 Day of Week" value="THURS" placeholder="THURS" maxlength="8" autocomplete="off" spellcheck="false" title="Day of week (click to edit for holiday shifts, e.g. WED or FRI)" />
+            <input type="text" class="chip-input chip-date ink-green" id="obOrder2Ship" aria-label="Order 2 Ship Date" placeholder="Ship" autocomplete="off" spellcheck="false" />
             <span class="chip-sep" aria-hidden="true">PO</span>
-            <input type="text" class="chip-input chip-po ink-green" id="obOrder2Po" aria-label="Thursday PO Number" placeholder="PO #" autocomplete="off" spellcheck="false" />
-            <a href="./pallet-list.html?order=order2" class="chip-icon-btn ink-green" title="Open printable THURS pallet count list" aria-label="Open printable THURS pallet count list">
+            <input type="text" class="chip-input chip-po ink-green" id="obOrder2Po" aria-label="Order 2 PO Number" placeholder="PO #" autocomplete="off" spellcheck="false" />
+            <a href="./pallet-list.html?order=order2" class="chip-icon-btn ink-green" title="Open printable Order 2 pallet count list" aria-label="Open printable Order 2 pallet count list">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
             </a>
-            <button type="button" class="chip-icon-btn chip-clear-btn" data-ob-clear-order="order2" title="Clear THURS pallet numbers for a new week" aria-label="Clear THURS pallet numbers">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
-            </button>
           </div>
 
-          <!-- PFG / Separate Customer (Blue) -->
-          <div class="order-chip chip-blue" id="obOrderChipPfg" data-ob-order-filter="pfg" title="Click PFG to filter to PFG's order">
+          <!-- PFG / Separate Customer (Blue — independent schedule with Day + Date + Clear) -->
+          <div class="order-chip chip-blue" id="obOrderChipPfg" data-ob-order-filter="pfg" title="Click PFG to highlight PFG's order">
             <button type="button" class="chip-label-btn ink-blue" id="obPfgChipLabel" data-ob-filter-btn="pfg" title="Highlight PFG order">PFG</button>
+            <input type="text" class="chip-input chip-day ink-blue" id="obPfgDay" aria-label="PFG Day of Week" placeholder="DAY" maxlength="8" autocomplete="off" spellcheck="false" title="Optional day of week for PFG (e.g. TUES)" />
             <input type="text" class="chip-input chip-date ink-blue" id="obPfgShip" aria-label="PFG Ship Date" placeholder="Date" autocomplete="off" spellcheck="false" />
             <a href="./pallet-list.html?order=pfg" class="chip-icon-btn ink-blue" title="Open printable PFG pallet count list" aria-label="Open printable PFG pallet count list">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
             </a>
-            <button type="button" class="chip-icon-btn chip-clear-btn" data-ob-clear-order="pfg" title="Clear PFG pallet numbers for a new week" aria-label="Clear PFG pallet numbers">
+            <button type="button" class="chip-icon-btn chip-clear-btn" data-ob-clear-order="pfg" title="Clear PFG pallet numbers (independent customer schedule)" aria-label="Clear PFG pallet numbers">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
             </button>
           </div>
@@ -162,19 +177,16 @@
           <span class="pane-path">mixed-pallets</span>
         </div>
 
-        <div class="filter-pills" id="mpFilterPills" role="group" aria-label="Mixed Pallets filter">
-          <button type="button" class="ctrl-btn active" data-mp-filter="all">All</button>
-          <button type="button" class="ctrl-btn" data-mp-filter="open">Open</button>
-        </div>
+        <button type="button" class="ctrl-btn sort-po-btn" id="mpSortPoBtn" title="Restore canonical PO sort order (Ordered > 0 sorted on left, unordered sorted on right)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+          <span>Sort PO</span>
+        </button>
 
         <div class="order-chip chip-green mp-order-chip" aria-label="Mixed Pallets shipment information">
           <span class="chip-sep" aria-hidden="true">SHIP</span>
           <input type="text" class="chip-input chip-date ink-green" id="mpShipDateInput" aria-label="Mixed Pallets Ship Date" placeholder="Date" autocomplete="off" spellcheck="false" />
           <span class="chip-sep" aria-hidden="true">ORD #</span>
           <input type="text" class="chip-input chip-order ink-green" id="mpOrderNumInput" aria-label="Mixed Pallets Order Number" placeholder="Order #" autocomplete="off" spellcheck="false" />
-          <button type="button" class="chip-icon-btn chip-clear-btn" id="mpClearOrderBtn" title="Roll over On Hand for next week (or clear entire list)" aria-label="Clear Mixed Pallets list or counts">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
-          </button>
         </div>
       </div>
 
@@ -239,6 +251,6 @@
   <!-- Subtle Toast Notification -->
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=1"></script>
+  <script type="module" src="./app.js?v=3"></script>
 </body>
 </html>

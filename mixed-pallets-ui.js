@@ -10,12 +10,17 @@ import {
   parseOnHandInput,
   parsePalletNumber,
   uid,
-} from './data.js?v=1';
+} from './data.js?v=3';
+import {
+  insertMpItemInPoOrder,
+  isMpItemActive,
+  sortMixedPalletsByPo,
+} from './po-sort.js?v=3';
 import {
   createCheckSvg,
   createDragSvg,
   createPencilSvg,
-} from './order-board-ui.js?v=1';
+} from './order-board-ui.js?v=3';
 
 const FIELD_ORDER = ['name', 'ordered', 'onHand', 'pallet'];
 
@@ -54,18 +59,19 @@ export function matchesMpFilter(item, filter) {
 // ==========================================================================
 
 export function createMixedPalletsController(ctx) {
-  let activeFilter = 'all'; // 'all' | 'open'
   let isDragging = false;
+  let pendingBlurRelocateTimer = null;
 
   const leftCardEl = document.getElementById('mpLeftCard');
   const rightCardEl = document.getElementById('mpRightCard');
   const shipDateInput = document.getElementById('mpShipDateInput');
   const orderNumInput = document.getElementById('mpOrderNumInput');
   const clearOrderBtn = document.getElementById('mpClearOrderBtn');
-  const filterPillsEl = document.getElementById('mpFilterPills');
+  const sortPoBtn = document.getElementById('mpSortPoBtn');
 
   const getState = () => ctx.getMpState();
   const isUnlocked = () => ctx.isEditUnlocked();
+  const getGlobalFilter = () => (ctx.getGlobalFilter ? ctx.getGlobalFilter() : 'all');
   const popoverEl = ctx.popoverEl;
 
   function getAllItemsFlat() {
@@ -110,7 +116,7 @@ export function createMixedPalletsController(ctx) {
   }
 
   function syncRowVisuals(rowEl, item) {
-    rowEl.classList.toggle('is-dimmed', !matchesMpFilter(item, activeFilter));
+    rowEl.classList.toggle('is-dimmed', !matchesMpFilter(item, getGlobalFilter()));
 
     const nameWrap = rowEl.querySelector('.mp-product-name-wrap');
     if (nameWrap) {
@@ -153,8 +159,59 @@ export function createMixedPalletsController(ctx) {
     }
   }
 
-  // ---------- Zig-Zag & Column-Cycling Keyboard Navigation ----------
-  function handleColumnAdvance(colKey, itemId, field, direction, keyType) {
+  /**
+   * Relocates an item between Left (Ordered > 0) and Right (Unordered) columns
+   * in canonical PO order when appropriate. Returns true if a column move occurred.
+   */
+  function maybeAutoRelocateOrderedItem(fromCol, itemId, { forceSweepEmptyLeft = false } = {}) {
+    const state = getState();
+    const list = state.columns[fromCol] || [];
+    const idx = list.findIndex((i) => i.id === itemId);
+    if (idx === -1) return false;
+    const item = list[idx];
+    if (isRowBlank(item)) return false;
+
+    const active = isMpItemActive(item);
+    if (fromCol === 'right' && active) {
+      list.splice(idx, 1);
+      state.columns.left = insertMpItemInPoOrder(state.columns.left, item);
+      ctx.persistMpSilent();
+      return true;
+    }
+    if (fromCol === 'left' && !active && forceSweepEmptyLeft) {
+      list.splice(idx, 1);
+      state.columns.right = insertMpItemInPoOrder(state.columns.right, item);
+      ctx.persistMpSilent();
+      return true;
+    }
+    return false;
+  }
+
+  // ---------- Vertical Same-Column Enter/Arrows + Horizontal Tab Navigation ----------
+  function computeNextFocusTarget(flat, flatIdx, field, direction, keyType) {
+    if (keyType === 'tab') {
+      const fieldIdx = FIELD_ORDER.indexOf(field);
+      const nextFieldIdx = fieldIdx + direction;
+      if (nextFieldIdx >= 0 && nextFieldIdx < FIELD_ORDER.length) {
+        return { itemId: flat[flatIdx].item.id, field: FIELD_ORDER[nextFieldIdx] };
+      }
+      const nextRowIdx = flatIdx + direction;
+      if (nextRowIdx >= 0 && nextRowIdx < flat.length) {
+        const wrapField = direction > 0 ? FIELD_ORDER[0] : FIELD_ORDER[FIELD_ORDER.length - 1];
+        return { itemId: flat[nextRowIdx].item.id, field: wrapField };
+      }
+      return null;
+    }
+
+    // Enter / Shift+Enter and ArrowDown / ArrowUp: go straight down/up the SAME column!
+    const nextFlatIdx = flatIdx + direction;
+    if (nextFlatIdx >= 0 && nextFlatIdx < flat.length) {
+      return { itemId: flat[nextFlatIdx].item.id, field };
+    }
+    return null;
+  }
+
+  function handleColumnAdvance(colKey, itemId, field, direction, keyType, { hadOrderedBefore = false } = {}) {
     const state = getState();
     const flat = getAllItemsFlat();
     const flatIdx = flat.findIndex((entry) => entry.item.id === itemId);
@@ -189,50 +246,30 @@ export function createMixedPalletsController(ctx) {
       }
     }
 
-    // Zig-zag Ordered <-> On Hand on Enter / Tab
-    if ((keyType === 'enter' || keyType === 'tab') && (field === 'ordered' || field === 'onHand')) {
-      if (direction === 1) {
-        if (field === 'ordered') {
-          focusCell(currentItem.id, 'onHand', true);
-          return;
-        }
-        if (flatIdx + 1 < flat.length) {
-          focusCell(flat[flatIdx + 1].item.id, 'ordered', true);
-        } else {
-          focusCell(flat[0].item.id, 'pallet', true);
-        }
-        return;
-      } else {
-        if (field === 'onHand') {
-          focusCell(currentItem.id, 'ordered', true);
-          return;
-        }
-        if (flatIdx - 1 >= 0) {
-          focusCell(flat[flatIdx - 1].item.id, 'onHand', true);
-        } else {
-          focusCell(flat[flat.length - 1].item.id, 'name', true);
-        }
-        return;
+    // Capture the visually next row/cell BEFORE any auto-sort column move happens
+    const nextTarget = computeNextFocusTarget(flat, flatIdx, field, direction, keyType);
+
+    if (field === 'ordered') {
+      // Sweep blank left-column item to right column if user cleared a value OR hit Enter to skip a blank
+      const forceSweep =
+        colKey === 'left' &&
+        !isMpItemActive(currentItem) &&
+        (hadOrderedBefore || (keyType === 'enter' && direction === 1));
+      const moved = maybeAutoRelocateOrderedItem(colKey, itemId, {
+        forceSweepEmptyLeft: forceSweep,
+      });
+      if (moved) {
+        render();
       }
     }
 
-    const nextFlatIdx = flatIdx + direction;
-    if (nextFlatIdx >= 0 && nextFlatIdx < flat.length) {
-      focusCell(flat[nextFlatIdx].item.id, field, true);
+    if (nextTarget) {
+      focusCell(nextTarget.itemId, nextTarget.field, true);
       return;
     }
 
-    if (keyType === 'tab' || keyType === 'enter') {
-      const fieldIdx = FIELD_ORDER.indexOf(field);
-      const nextFieldIdx = fieldIdx + direction;
-      if (nextFieldIdx >= 0 && nextFieldIdx < FIELD_ORDER.length) {
-        const targetEntry = direction === 1 ? flat[0] : flat[flat.length - 1];
-        if (targetEntry) focusCell(targetEntry.item.id, FIELD_ORDER[nextFieldIdx], true);
-        return;
-      }
-      if (keyType === 'enter' && direction === 1) {
-        document.activeElement?.blur();
-      }
+    if (keyType === 'enter' && direction === 1) {
+      document.activeElement?.blur();
     }
   }
 
@@ -249,15 +286,13 @@ export function createMixedPalletsController(ctx) {
 
     if (document.activeElement !== shipDateInput) shipDateInput.value = state.shipDate || '';
     if (document.activeElement !== orderNumInput) orderNumInput.value = state.orderNumber || '';
-
-    for (const pill of filterPillsEl.querySelectorAll('[data-mp-filter]')) {
-      pill.classList.toggle('active', pill.dataset.mpFilter === activeFilter);
-    }
   }
 
   function bindCellInputLifecycle(inputEl, colKey, itemId, field, rowEl) {
     let snapshotBeforeFocus = null;
     let valueBeforeFocus = null;
+    let initialOrderedPositive = false;
+    let handledKeyAdvance = false;
 
     const getFieldSignature = (item) => {
       if (!item) return null;
@@ -277,8 +312,11 @@ export function createMixedPalletsController(ctx) {
 
     inputEl.addEventListener('focus', () => {
       if (!isUnlocked()) return;
+      handledKeyAdvance = false;
       snapshotBeforeFocus = JSON.parse(JSON.stringify(getState()));
-      valueBeforeFocus = getFieldSignature(getItem(colKey, itemId));
+      const curItem = getItem(colKey, itemId);
+      valueBeforeFocus = getFieldSignature(curItem);
+      initialOrderedPositive = isMpItemActive(curItem);
       if (field !== 'name' && inputEl.value) {
         queueMicrotask(() => inputEl.select());
       }
@@ -309,6 +347,9 @@ export function createMixedPalletsController(ctx) {
         const parsed = parseOnHandInput(cleaned);
         if (parsed.onHand !== target.onHand || parsed.onHandPartial !== target.onHandPartial) {
           ctx.beforeFirstDailyChange();
+          if (ctx.isViewingUpcomingWeek && ctx.isViewingUpcomingWeek()) {
+            target.onHandManual = true;
+          }
         }
         const prevMet = isOnHandMet(target);
         target.onHand = parsed.onHand;
@@ -342,6 +383,35 @@ export function createMixedPalletsController(ctx) {
       }
       commitUndoIfChanged();
       snapshotBeforeFocus = null;
+
+      if (field === 'ordered' && !handledKeyAdvance) {
+        const hadOrd = initialOrderedPositive;
+        if (pendingBlurRelocateTimer) clearTimeout(pendingBlurRelocateTimer);
+        pendingBlurRelocateTimer = setTimeout(() => {
+          pendingBlurRelocateTimer = null;
+          if (isDragging) return;
+          const activeEl = document.activeElement;
+          const restoreFocus =
+            activeEl &&
+            activeEl.tagName === 'INPUT' &&
+            activeEl.closest('#mixedPane') &&
+            activeEl.dataset.itemId &&
+            activeEl.dataset.field
+              ? { itemId: activeEl.dataset.itemId, field: activeEl.dataset.field }
+              : null;
+
+          const moved = maybeAutoRelocateOrderedItem(colKey, itemId, {
+            forceSweepEmptyLeft: colKey === 'left' && hadOrd,
+          });
+          if (moved) {
+            render();
+            if (restoreFocus) {
+              focusCell(restoreFocus.itemId, restoreFocus.field, true);
+            }
+          }
+        }, 0);
+      }
+      handledKeyAdvance = false;
     });
 
     inputEl.addEventListener('keydown', (e) => {
@@ -349,20 +419,32 @@ export function createMixedPalletsController(ctx) {
 
       if (e.key === 'Enter') {
         e.preventDefault();
+        handledKeyAdvance = true;
         commitUndoIfChanged();
-        handleColumnAdvance(colKey, itemId, field, e.shiftKey ? -1 : 1, 'enter');
+        handleColumnAdvance(colKey, itemId, field, e.shiftKey ? -1 : 1, 'enter', {
+          hadOrderedBefore: initialOrderedPositive,
+        });
       } else if (e.key === 'Tab') {
         e.preventDefault();
+        handledKeyAdvance = true;
         commitUndoIfChanged();
-        handleColumnAdvance(colKey, itemId, field, e.shiftKey ? -1 : 1, 'tab');
+        handleColumnAdvance(colKey, itemId, field, e.shiftKey ? -1 : 1, 'tab', {
+          hadOrderedBefore: initialOrderedPositive,
+        });
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
+        handledKeyAdvance = true;
         commitUndoIfChanged();
-        handleColumnAdvance(colKey, itemId, field, 1, 'arrow');
+        handleColumnAdvance(colKey, itemId, field, 1, 'arrow', {
+          hadOrderedBefore: initialOrderedPositive,
+        });
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
+        handledKeyAdvance = true;
         commitUndoIfChanged();
-        handleColumnAdvance(colKey, itemId, field, -1, 'arrow');
+        handleColumnAdvance(colKey, itemId, field, -1, 'arrow', {
+          hadOrderedBefore: initialOrderedPositive,
+        });
       } else if (e.key === 'Escape') {
         e.preventDefault();
         const target = getItem(colKey, itemId);
@@ -448,6 +530,23 @@ export function createMixedPalletsController(ctx) {
     nameInput.setAttribute('aria-label', `Product name ${index + 1}`);
     bindCellInputLifecycle(nameInput, colKey, item.id, 'name', row);
     nameWrap.appendChild(nameInput);
+
+    // If viewing Next Week and this item is STILL incomplete on This Week, display live WIP badge
+    const prevWip = ctx.getPrevWeekWip ? ctx.getPrevWeekWip('mp', item) : null;
+    if (prevWip) {
+      nameWrap.classList.add('has-prev-wip');
+      const wipBtn = document.createElement('button');
+      wipBtn.type = 'button';
+      wipBtn.className = 'prev-wip-badge';
+      wipBtn.tabIndex = -1;
+      wipBtn.textContent = prevWip.badge;
+      wipBtn.title = prevWip.tooltip;
+      wipBtn.addEventListener('click', () => {
+        if (ctx.switchToPreviousWeek) ctx.switchToPreviousWeek();
+      });
+      nameWrap.appendChild(wipBtn);
+    }
+
     row.appendChild(nameWrap);
 
     const orderedInput = document.createElement('input');
@@ -690,9 +789,12 @@ export function createMixedPalletsController(ctx) {
         });
       }
 
+      let userManuallyPickedColumn = false;
+
       for (const colBtn of popoverEl.querySelectorAll('[data-item-col]')) {
         colBtn.addEventListener('click', () => {
           syncDraftInputs();
+          userManuallyPickedColumn = true;
           draft.column = colBtn.dataset.itemCol === 'right' ? 'right' : 'left';
           renderEditBody();
         });
@@ -716,6 +818,8 @@ export function createMixedPalletsController(ctx) {
       const saveItem = () => {
         syncDraftInputs();
         const prevMet = isOnHandMet(item);
+        const onHandChanged =
+          draft.onHand !== item.onHand || draft.onHandPartial !== item.onHandPartial;
         const nextItem = normalizeMpItem({
           id: item.id,
           name: draft.name.trim(),
@@ -724,6 +828,9 @@ export function createMixedPalletsController(ctx) {
           onHandPartial: draft.onHandPartial,
           completed: draft.completed,
           pallet: draft.pallet,
+          onHandManual:
+            item.onHandManual ||
+            Boolean(onHandChanged && ctx.isViewingUpcomingWeek && ctx.isViewingUpcomingWeek()),
         });
         if (draft.ordered !== item.ordered || draft.onHand !== item.onHand) {
           if (draft.completed === item.completed) {
@@ -731,15 +838,28 @@ export function createMixedPalletsController(ctx) {
           }
         }
 
+        const wasActive = isMpItemActive(item);
+        const nowActive = isMpItemActive(nextItem);
+        let targetCol = draft.column;
+        let autoPoPlace = false;
+        if (!userManuallyPickedColumn && wasActive !== nowActive) {
+          targetCol = nowActive ? 'left' : 'right';
+          autoPoPlace = true;
+        }
+
         ctx.mutateMp(() => {
           const s = getState();
-          if (draft.column === colKey) {
+          if (targetCol === colKey && !autoPoPlace) {
             const list = s.columns[colKey];
             const idx = list.findIndex((i) => i.id === itemId);
             if (idx !== -1) list[idx] = nextItem;
           } else {
             s.columns[colKey] = s.columns[colKey].filter((i) => i.id !== itemId);
-            s.columns[draft.column].push(nextItem);
+            if (autoPoPlace) {
+              s.columns[targetCol] = insertMpItemInPoOrder(s.columns[targetCol], nextItem);
+            } else {
+              s.columns[targetCol].push(nextItem);
+            }
           }
         });
         ctx.closePopover();
@@ -1078,14 +1198,21 @@ export function createMixedPalletsController(ctx) {
   bindTopInput(shipDateInput, 'shipDate');
   bindTopInput(orderNumInput, 'orderNumber');
 
-  filterPillsEl.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-mp-filter]');
-    if (!btn) return;
-    activeFilter = btn.dataset.mpFilter;
-    render();
-  });
+  if (sortPoBtn) {
+    sortPoBtn.addEventListener('click', () => {
+      if (!isUnlocked()) return;
+      ctx.mutateMp(() => {
+        const s = getState();
+        const sorted = sortMixedPalletsByPo(s);
+        s.columns.left = sorted.left;
+        s.columns.right = sorted.right;
+      }, 'Restored PO sort order on Mixed Pallets');
+    });
+  }
 
-  clearOrderBtn.addEventListener('click', () => openClearPopover(clearOrderBtn));
+  if (clearOrderBtn) {
+    clearOrderBtn.addEventListener('click', () => openClearPopover(clearOrderBtn));
+  }
 
   return {
     render,

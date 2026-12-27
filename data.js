@@ -1,14 +1,16 @@
 // ==========================================================================
-// UNIFIED DATA MODEL: ORDER BOARD + MIXED PALLETS + 5-SLOT SNAPSHOT CATALOG
+// UNIFIED DATA MODEL: ORDER BOARD + MIXED PALLETS + MULTI-WEEK + 5-SLOT SNAPSHOTS
 // ==========================================================================
 
 export const DEFAULT_EDIT_PIN = '5313';
 export const TARGET_LEFT_ROWS = 11;
 export const MAX_SNAPSHOTS = 5;
+export const MAX_UPCOMING_WEEKS = 6;
 
 const OB_STORAGE_PREFIX = 'order-pallets:order-board:v1';
 const MP_STORAGE_PREFIX = 'order-pallets:mixed-pallets:v1';
 const SNAP_STORAGE_PREFIX = 'order-pallets:snapshots:v1';
+const WEEKS_STORAGE_PREFIX = 'order-pallets:upcoming-weeks:v1';
 
 // Legacy standalone keys (read-only fallback on first run so existing local state carries over)
 const LEGACY_OB_KEY = 'bakery-order-board:v1';
@@ -60,9 +62,9 @@ export function createDefaultObState() {
     editPin: DEFAULT_EDIT_PIN,
     categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
     orders: {
-      order1: { label: 'Order 1', shipDate: '12/9', poNumber: '5313', color: 'orange' },
-      order2: { label: 'Order 2', shipDate: '12/10', poNumber: '4093', color: 'green' },
-      pfg: { label: 'PFG', shipDate: '12-8', poNumber: '', color: 'blue' },
+      order1: { label: 'Order 1', dayLabel: 'WED', shipDate: '12/9', poNumber: '5313', color: 'orange' },
+      order2: { label: 'Order 2', dayLabel: 'THURS', shipDate: '12/10', poNumber: '4093', color: 'green' },
+      pfg: { label: 'PFG', dayLabel: '', shipDate: '12-8', poNumber: '', color: 'blue' },
     },
     items: {
       breads: [
@@ -105,11 +107,11 @@ export function createDefaultObState() {
   };
 }
 
+const VALID_OB_SLOTS = new Set(['order1', 'order2', 'pfg']);
+
 export function normalizeObItem(raw, categoryId, isSeparateCustomer = null) {
-  const isPfg = isSeparateCustomer !== null ? Boolean(isSeparateCustomer) : categoryId === 'pfg';
   let orderSlot = raw?.orderSlot ?? null;
-  if (isPfg && orderSlot && orderSlot !== 'pfg') orderSlot = 'pfg';
-  if (!isPfg && orderSlot === 'pfg') orderSlot = null;
+  if (orderSlot && !VALID_OB_SLOTS.has(orderSlot)) orderSlot = null;
 
   const legacyCompleted = Boolean(raw?.completed);
   const caseCounts = Array.isArray(raw?.caseCounts)
@@ -133,7 +135,7 @@ export function normalizeObItem(raw, categoryId, isSeparateCustomer = null) {
   }
   const completed = useStandardPallets ? completedTallies >= standardPallets : legacyCompleted;
 
-  return {
+  const out = {
     id: String(raw?.id || uid(categoryId)),
     name: String(raw?.name ?? 'New Item'),
     freezerCases:
@@ -150,6 +152,23 @@ export function normalizeObItem(raw, categoryId, isSeparateCustomer = null) {
     completed,
     aheadTallies: Math.max(0, parseInt(raw?.aheadTallies, 10) || 0),
   };
+  if (raw?.freezerManual) out.freezerManual = true;
+  return out;
+}
+
+export function getOrderDayLabel(obState, slot) {
+  if (slot === 'order1') {
+    const raw = String(obState?.orders?.order1?.dayLabel ?? '').trim();
+    return raw || 'WED';
+  }
+  if (slot === 'order2') {
+    const raw = String(obState?.orders?.order2?.dayLabel ?? '').trim();
+    return raw || 'THURS';
+  }
+  if (slot === 'pfg') {
+    return String(obState?.orders?.pfg?.dayLabel ?? '').trim();
+  }
+  return '';
 }
 
 export function normalizeObState(parsed) {
@@ -157,9 +176,30 @@ export function normalizeObState(parsed) {
   if (!parsed || typeof parsed !== 'object') return base;
 
   const orders = {
-    order1: { ...base.orders.order1, ...(parsed.orders?.order1 || {}) },
-    order2: { ...base.orders.order2, ...(parsed.orders?.order2 || {}) },
-    pfg: { ...base.orders.pfg, ...(parsed.orders?.pfg || {}) },
+    order1: {
+      ...base.orders.order1,
+      ...(parsed.orders?.order1 || {}),
+      dayLabel:
+        typeof parsed.orders?.order1?.dayLabel === 'string' && parsed.orders.order1.dayLabel.trim()
+          ? parsed.orders.order1.dayLabel.trim()
+          : 'WED',
+    },
+    order2: {
+      ...base.orders.order2,
+      ...(parsed.orders?.order2 || {}),
+      dayLabel:
+        typeof parsed.orders?.order2?.dayLabel === 'string' && parsed.orders.order2.dayLabel.trim()
+          ? parsed.orders.order2.dayLabel.trim()
+          : 'THURS',
+    },
+    pfg: {
+      ...base.orders.pfg,
+      ...(parsed.orders?.pfg || {}),
+      dayLabel:
+        typeof parsed.orders?.pfg?.dayLabel === 'string'
+          ? parsed.orders.pfg.dayLabel.trim()
+          : '',
+    },
   };
 
   const categories =
@@ -219,30 +259,30 @@ export function createDefaultMpState() {
     orderNumber: '3214093F',
     columns: {
       left: [
-        { id: 'mp-cuban', name: 'Cuban', ordered: 8, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-multigrain', name: 'Multigrain', ordered: 4, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-focaccia-half', name: 'Focaccia 1/2', ordered: 12, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-gourmet-brioche', name: 'Gourmet Brioche', ordered: 6, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-ciabatta', name: 'Ciabatta', ordered: 20, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-focaccia-square', name: 'Focaccia Square', ordered: 8, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-ind-cheesecake', name: 'Ind Cheesecake', ordered: 8, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-lobster-roll', name: 'Lobster Roll', ordered: 4, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-jalapeno-ched', name: 'Jalapeno Ched', ordered: 4, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-raspberry-scone', name: 'Raspberry Scone', ordered: 9, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-almond-half', name: 'Almond 1/2 Sheet', ordered: 8, onHand: null, onHandPartial: false, completed: false, pallet: null },
+        { id: 'mp-cuban', name: 'Cuban', ordered: 8, onHand: 14, onHandPartial: true, completed: true, pallet: 1 },
+        { id: 'mp-multigrain', name: 'Multigrain', ordered: 4, onHand: 4, onHandPartial: false, completed: true, pallet: 1 },
+        { id: 'mp-focaccia-half', name: 'Focaccia 1/2', ordered: 12, onHand: 15, onHandPartial: false, completed: true, pallet: 1 },
+        { id: 'mp-gourmet-brioche', name: 'Gourmet Brioche', ordered: 6, onHand: 7, onHandPartial: true, completed: true, pallet: 2 },
+        { id: 'mp-ciabatta', name: 'Ciabatta', ordered: 20, onHand: 12, onHandPartial: false, completed: false, pallet: null },
+        { id: 'mp-focaccia-square', name: 'Focaccia Square', ordered: 8, onHand: 8, onHandPartial: false, completed: true, pallet: 2 },
+        { id: 'mp-ind-cheesecake', name: 'Ind Cheesecake', ordered: 16, onHand: 10, onHandPartial: false, completed: false, pallet: null },
+        { id: 'mp-lobster-roll', name: 'Lobster Roll', ordered: 4, onHand: 6, onHandPartial: false, completed: true, pallet: 1 },
+        { id: 'mp-jalapeno-ched', name: 'Jalapeno Ched', ordered: 4, onHand: 4, onHandPartial: false, completed: true, pallet: 2 },
+        { id: 'mp-raspberry-scone', name: 'Raspberry Scone', ordered: 9, onHand: 11, onHandPartial: false, completed: true, pallet: 3 },
+        { id: 'mp-almond-half', name: 'Almond 1/2 Sheet', ordered: 8, onHand: 5, onHandPartial: false, completed: false, pallet: null },
+        { id: 'mp-homestyle', name: 'Homestyle', ordered: 12, onHand: 12, onHandPartial: false, completed: true, pallet: 3 },
+        { id: 'mp-muddy-cow', name: 'Muddy Cow', ordered: 15, onHand: 11, onHandPartial: true, completed: false, pallet: null },
+        { id: 'mp-biscuit', name: 'Biscuit', ordered: 8, onHand: 10, onHandPartial: false, completed: true, pallet: 3 },
+        { id: 'mp-key-lime', name: 'Key Lime', ordered: 9, onHand: 8, onHandPartial: false, completed: false, pallet: null },
+        { id: 'mp-cinnamon-cobb', name: 'Cinnamon Cobb', ordered: 6, onHand: 6, onHandPartial: false, completed: true, pallet: 2 },
+        { id: 'mp-triple-chocolate', name: 'Triple Chocolate', ordered: 9, onHand: 4, onHandPartial: false, completed: false, pallet: null },
+        { id: 'mp-caramel-brownie', name: 'Caramel Brownie', ordered: 9, onHand: 19, onHandPartial: false, completed: true, pallet: 3 },
       ],
       right: [
-        { id: 'mp-homestyle', name: 'Homestyle', ordered: 12, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-muddy-cow', name: 'Muddy Cow', ordered: 5, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-biscuit', name: 'Biscuit', ordered: 16, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-cc-wheat', name: 'C&C Wheat', ordered: 4, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-coffee-cake-loaf', name: 'Coffee Cake Loaf', ordered: 10, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-cc-white', name: 'C&C White', ordered: 4, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-key-lime', name: 'Key Lime', ordered: 9, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-cinnamon-cobb', name: 'Cinnamon Cobb', ordered: 6, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-triple-chocolate', name: 'Triple Chocolate', ordered: 9, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-caramel-brownie', name: 'Caramel Brownie', ordered: 9, onHand: null, onHandPartial: false, completed: false, pallet: null },
-        { id: 'mp-cranberry-roll', name: 'Cranberry Roll', ordered: 12, onHand: null, onHandPartial: false, completed: false, pallet: null },
+        { id: 'mp-cc-wheat', name: 'C&C Wheat', ordered: null, onHand: 3, onHandPartial: false, completed: false, pallet: null },
+        { id: 'mp-coffee-cake-loaf', name: 'Coffee Cake Loaf', ordered: null, onHand: null, onHandPartial: false, completed: false, pallet: null },
+        { id: 'mp-cc-white', name: 'C&C White', ordered: null, onHand: 2, onHandPartial: true, completed: false, pallet: null },
+        { id: 'mp-cranberry-roll', name: 'Cranberry Roll', ordered: null, onHand: 12, onHandPartial: true, completed: false, pallet: null },
       ],
     },
   };
@@ -303,7 +343,7 @@ export function normalizeMpItem(raw) {
     if (onHandPartial && onHand === null) onHand = 0;
   }
   const pallet = parsePalletNumber(raw?.pallet);
-  return {
+  const out = {
     id: String(raw?.id || uid('mp')),
     name: String(raw?.name ?? ''),
     ordered,
@@ -312,6 +352,8 @@ export function normalizeMpItem(raw) {
     completed: Boolean(raw?.completed),
     pallet,
   };
+  if (raw?.onHandManual) out.onHandManual = true;
+  return out;
 }
 
 export function normalizeMpState(parsed) {
@@ -380,7 +422,531 @@ export function countDistinctMixedPallets(mpState) {
 }
 
 // ==========================================================================
-// 3. ROLLING 5-SNAPSHOT CATALOG (DAILY CLOCK-CYCLE AUTO + MANUAL ANYTIME)
+// 3. MULTI-WEEK STAGING STORE (NEXT WEEK / MULTIPLE WEEKS AHEAD)
+// ==========================================================================
+
+export function advanceShipDateOneWeek(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const m = s.match(/^(\d{1,2})([/.-])(\d{1,2})(?:\2(\d{2,4}))?$/);
+  if (!m) return '';
+  const month = parseInt(m[1], 10);
+  const sep = m[2];
+  const day = parseInt(m[3], 10);
+  const yearPart = m[4] || '';
+  if (month < 1 || month > 12 || day < 1 || day > 31) return '';
+
+  let fullYear = new Date().getFullYear();
+  if (yearPart.length === 2) fullYear = 2000 + parseInt(yearPart, 10);
+  else if (yearPart.length === 4) fullYear = parseInt(yearPart, 10);
+
+  const d = new Date(fullYear, month - 1, day);
+  if (Number.isNaN(d.getTime())) return '';
+  d.setDate(d.getDate() + 7);
+
+  const nextM = m[1].length === 2 && m[1].startsWith('0')
+    ? String(d.getMonth() + 1).padStart(2, '0')
+    : String(d.getMonth() + 1);
+  const nextD = m[3].length === 2 && (m[3].startsWith('0') || sep === '.')
+    ? String(d.getDate()).padStart(2, '0')
+    : String(d.getDate());
+
+  if (!yearPart) return `${nextM}${sep}${nextD}`;
+  const nextY = yearPart.length === 2 ? String(d.getFullYear()).slice(-2) : String(d.getFullYear());
+  return `${nextM}${sep}${nextD}${sep}${nextY}`;
+}
+
+export function formatWeekTabSummary(obState, mpState, fallback = '') {
+  const wed = String(obState?.orders?.order1?.shipDate || '').trim();
+  const thu = String(obState?.orders?.order2?.shipDate || mpState?.shipDate || '').trim();
+  const shortDate = (str) => {
+    const m = str.match(/^(\d{1,2})[/.-](\d{1,2})/);
+    return m ? `${parseInt(m[1], 10)}/${parseInt(m[2], 10)}` : str;
+  };
+  if (wed && thu) {
+    const sw = shortDate(wed);
+    const st = shortDate(thu);
+    return sw === st ? sw : `${sw}–${st}`;
+  }
+  if (thu) return shortDate(thu);
+  if (wed) return shortDate(wed);
+  return fallback;
+}
+
+export function computeProjectedMpLeftover(prevItem) {
+  if (!prevItem) return { onHand: null, onHandPartial: false };
+  if (prevItem.onHand === null && !prevItem.onHandPartial) {
+    return { onHand: null, onHandPartial: false };
+  }
+  const base = prevItem.onHand ?? 0;
+  const sub = prevItem.ordered !== null && prevItem.ordered > 0 ? prevItem.ordered : 0;
+  return {
+    onHand: Math.max(0, base - sub),
+    onHandPartial: Boolean(prevItem.onHandPartial),
+  };
+}
+
+export function createUpcomingWeekEntry(templateObState, templateMpState, { label = '' } = {}) {
+  const srcOb = normalizeObState(templateObState);
+  const srcMp = normalizeMpState(templateMpState);
+
+  const nextWedDate = advanceShipDateOneWeek(srcOb.orders.order1.shipDate);
+  const nextThuDate = advanceShipDateOneWeek(srcOb.orders.order2.shipDate);
+  const nextMpDate = advanceShipDateOneWeek(srcMp.shipDate) || nextThuDate;
+
+  // Check if PFG has any still-open items on This Week; if open, preserve PFG into Next Week
+  let hasOpenPfg = false;
+  for (const cat of srcOb.categories || []) {
+    for (const it of srcOb.items?.[cat.id] || []) {
+      const hasPfgSpec =
+        it.orderSlot === 'pfg' &&
+        (it.useStandardPallets || (it.useCaseCounts && it.caseCounts?.length > 0));
+      if (!hasPfgSpec) continue;
+      const stdOk = !it.useStandardPallets || it.completedTallies >= it.standardPallets;
+      const ccOk = !(it.useCaseCounts && it.caseCounts?.length > 0) || it.caseCounts.every((c) => c.done);
+      if (!stdOk || !ccOk) {
+        hasOpenPfg = true;
+        break;
+      }
+    }
+  }
+
+  const preservedPfgDate = hasOpenPfg
+    ? srcOb.categories.find((c) => c.isPfg)?.shipDate || srcOb.orders.pfg.shipDate
+    : '';
+  const preservedPfgDay = hasOpenPfg ? srcOb.orders.pfg.dayLabel || '' : '';
+
+  const nextCategories = srcOb.categories.map((c) => ({
+    ...c,
+    shipDate: c.isPfg ? preservedPfgDate : c.shipDate,
+  }));
+
+  const nextObItems = {};
+  for (const cat of nextCategories) {
+    nextObItems[cat.id] = (srcOb.items[cat.id] || [])
+      .filter((it) => String(it.name || '').trim())
+      .map((it) => {
+        const keepOpenPfgItem =
+          hasOpenPfg &&
+          it.orderSlot === 'pfg' &&
+          (it.useStandardPallets || (it.useCaseCounts && it.caseCounts?.length > 0));
+        if (keepOpenPfgItem) {
+          return { ...JSON.parse(JSON.stringify(it)) };
+        }
+        return {
+          id: it.id,
+          name: it.name,
+          freezerCases: it.freezerCases,
+          freezerPartial: it.freezerPartial,
+          orderSlot: null,
+          useStandardPallets: false,
+          standardPallets: 1,
+          useCaseCounts: false,
+          caseCounts: [],
+          completedTallies: 0,
+          completed: false,
+          aheadTallies: 0,
+        };
+      });
+  }
+
+  const nextOb = normalizeObState({
+    version: 2,
+    editPin: srcOb.editPin,
+    categories: nextCategories,
+    orders: {
+      order1: { ...srcOb.orders.order1, dayLabel: 'WED', shipDate: nextWedDate, poNumber: '' },
+      order2: { ...srcOb.orders.order2, dayLabel: 'THURS', shipDate: nextThuDate, poNumber: '' },
+      pfg: { ...srcOb.orders.pfg, dayLabel: preservedPfgDay, shipDate: preservedPfgDate, poNumber: '' },
+    },
+    items: nextObItems,
+  });
+
+  const mapMpCol = (list) =>
+    (list || [])
+      .filter((it) => String(it.name || '').trim())
+      .map((it) => {
+        const leftover = computeProjectedMpLeftover(it);
+        return normalizeMpItem({
+          id: it.id,
+          name: it.name,
+          ordered: null,
+          onHand: leftover.onHand,
+          onHandPartial: leftover.onHandPartial,
+          completed: false,
+          pallet: null,
+        });
+      });
+
+  const nextMp = normalizeMpState({
+    version: 3,
+    editPin: srcMp.editPin,
+    shipDate: nextMpDate,
+    orderNumber: '',
+    columns: {
+      left: mapMpCol(srcMp.columns.left),
+      right: mapMpCol(srcMp.columns.right),
+    },
+  });
+
+  return {
+    id: uid('week'),
+    createdAt: Date.now(),
+    label: String(label || '').trim().slice(0, 40),
+    orderBoard: nextOb,
+    mixedPallets: nextMp,
+  };
+}
+
+/**
+ * Propagates two-way shared physical inventory & product catalog changes back from
+ * an edited upcoming week into This Week (`currentOb`, `currentMp`):
+ * - Order Board: freezerCases & freezerPartial (one physical freezer!) + added/renamed items
+ * - Mixed Pallets: added/renamed items, plus On Hand for items that are NOT actively ordered on This Week
+ */
+export function syncSharedPhysicalBackToCurrent(currentOb, currentMp, editedWeek) {
+  if (!editedWeek) return { obChanged: false, mpChanged: false };
+  let obChanged = false;
+  let mpChanged = false;
+
+  const srcOb = editedWeek.orderBoard;
+  for (const srcCat of srcOb.categories || []) {
+    let curCat = currentOb.categories.find((c) => c.id === srcCat.id);
+    if (!curCat) {
+      curCat = normalizeObCategory({ ...srcCat, shipDate: '' });
+      currentOb.categories.push(curCat);
+      currentOb.items[curCat.id] = [];
+      obChanged = true;
+    } else if (curCat.title !== srcCat.title) {
+      curCat.title = srcCat.title;
+      obChanged = true;
+    }
+
+    const curList = currentOb.items[curCat.id] || (currentOb.items[curCat.id] = []);
+    for (const srcItem of srcOb.items?.[srcCat.id] || []) {
+      const cleanName = String(srcItem.name || '').trim();
+      if (!cleanName) continue;
+      let match =
+        curList.find((i) => i.id === srcItem.id) ||
+        curList.find((i) => String(i.name || '').trim().toLowerCase() === cleanName.toLowerCase());
+      if (!match) {
+        curList.push(
+          normalizeObItem(
+            {
+              id: srcItem.id,
+              name: cleanName,
+              freezerCases: srcItem.freezerCases,
+              freezerPartial: srcItem.freezerPartial,
+              orderSlot: null,
+            },
+            curCat.id,
+            curCat.isPfg
+          )
+        );
+        obChanged = true;
+      } else {
+        if (match.name !== cleanName) {
+          match.name = cleanName;
+          obChanged = true;
+        }
+        // Physical walk-in freezer cases are shared live across weeks!
+        if (
+          match.freezerCases !== srcItem.freezerCases ||
+          match.freezerPartial !== srcItem.freezerPartial
+        ) {
+          match.freezerCases = srcItem.freezerCases;
+          match.freezerPartial = srcItem.freezerPartial;
+          delete srcItem.freezerManual;
+          obChanged = true;
+        }
+      }
+    }
+  }
+
+  const srcMp = editedWeek.mixedPallets;
+  const srcAllMp = [...(srcMp.columns.left || []), ...(srcMp.columns.right || [])];
+  const curAllMp = [...(currentMp.columns.left || []), ...(currentMp.columns.right || [])];
+
+  for (const srcItem of srcAllMp) {
+    const cleanName = String(srcItem.name || '').trim();
+    if (!cleanName) continue;
+    const match =
+      curAllMp.find((i) => i.id === srcItem.id) ||
+      curAllMp.find((i) => String(i.name || '').trim().toLowerCase() === cleanName.toLowerCase());
+
+    if (!match) {
+      currentMp.columns.right.push(
+        normalizeMpItem({
+          id: srcItem.id,
+          name: cleanName,
+          ordered: null,
+          onHand: srcItem.onHand,
+          onHandPartial: srcItem.onHandPartial,
+          completed: false,
+          pallet: null,
+        })
+      );
+      delete srcItem.onHandManual;
+      mpChanged = true;
+    } else {
+      if (match.name !== cleanName) {
+        match.name = cleanName;
+        mpChanged = true;
+      }
+      // If an item is NOT ordered on This Week, its On Hand is pure physical inventory — sync both ways!
+      const orderedOnCurrent = match.ordered !== null && match.ordered > 0;
+      if (!orderedOnCurrent) {
+        if (
+          match.onHand !== srcItem.onHand ||
+          match.onHandPartial !== srcItem.onHandPartial
+        ) {
+          match.onHand = srcItem.onHand;
+          match.onHandPartial = srcItem.onHandPartial;
+          delete srcItem.onHandManual;
+          mpChanged = true;
+        }
+      }
+    }
+  }
+
+  return { obChanged, mpChanged };
+}
+
+/**
+ * Builds lookup maps of items that are STILL INCOMPLETE on the preceding week
+ * (`This Week`), so `Next Week` rows can display live WIP badges (e.g. `10/16` or `WED 14/15`).
+ */
+export function buildPrevWeekIncompleteLookup(prevOb, prevMp) {
+  const obById = new Map();
+  const obByName = new Map();
+  const wedLbl = getOrderDayLabel(prevOb, 'order1');
+  const thuLbl = getOrderDayLabel(prevOb, 'order2');
+  const pfgCat = (prevOb?.categories || []).find((c) => c.isPfg);
+  const pfgLbl = pfgCat?.title || 'PFG';
+
+  for (const cat of prevOb?.categories || []) {
+    for (const item of prevOb?.items?.[cat.id] || []) {
+      const hasSpec =
+        Boolean(item.orderSlot) &&
+        (item.useStandardPallets || (item.useCaseCounts && item.caseCounts?.length > 0));
+      if (!hasSpec) continue;
+      const stdOk = !item.useStandardPallets || item.completedTallies >= item.standardPallets;
+      const ccOk =
+        !(item.useCaseCounts && item.caseCounts?.length > 0) ||
+        item.caseCounts.every((c) => c.done);
+      if (stdOk && ccOk) continue;
+
+      const day =
+        item.orderSlot === 'order1' ? wedLbl : item.orderSlot === 'order2' ? thuLbl : pfgLbl;
+      const prog = item.useStandardPallets
+        ? `${item.completedTallies}/${item.standardPallets}`
+        : `${item.caseCounts.filter((c) => c.done).length}/${item.caseCounts.length}`;
+      const info = {
+        slot: item.orderSlot,
+        badge: `${day} ${prog}`,
+        tooltip: `Still incomplete on This Week (${day}: ${prog} pallets) — click to view This Week`,
+      };
+      obById.set(item.id, info);
+      const clean = String(item.name || '').trim().toLowerCase();
+      if (clean) obByName.set(clean, info);
+    }
+  }
+
+  const mpById = new Map();
+  const mpByName = new Map();
+  for (const col of ['left', 'right']) {
+    for (const item of prevMp?.columns?.[col] || []) {
+      if (item.ordered !== null && item.ordered > 0 && !item.completed) {
+        const oh = formatOnHandValue(item.onHand, item.onHandPartial) || '0';
+        const info = {
+          badge: `${oh}/${item.ordered}`,
+          tooltip: `Still incomplete on This Week (${oh} of ${item.ordered} cases on hand) — click to view This Week`,
+        };
+        mpById.set(item.id, info);
+        const clean = String(item.name || '').trim().toLowerCase();
+        if (clean) mpByName.set(clean, info);
+      }
+    }
+  }
+
+  return {
+    getObWip(item) {
+      if (!item) return null;
+      return obById.get(item.id) || obByName.get(String(item.name || '').trim().toLowerCase()) || null;
+    },
+    getMpWip(item) {
+      if (!item) return null;
+      return mpById.get(item.id) || mpByName.get(String(item.name || '').trim().toLowerCase()) || null;
+    },
+  };
+}
+
+/**
+ * Propagates live physical inventory changes from Current Week forward through
+ * staged upcoming weeks (unless manually overridden on a staged week):
+ * - Order Board: freezerCases & freezerPartial (+ newly added categories/items)
+ * - Mixed Pallets: projected leftover On Hand = max(0, prev.onHand - prev.ordered) (+ new items)
+ * Returns true if any staged week state changed.
+ */
+export function syncUpcomingWeeksInventory(currentOb, currentMp, store) {
+  if (!store || !Array.isArray(store.weeks) || store.weeks.length === 0) return false;
+
+  let changed = false;
+  let prevOb = currentOb;
+  let prevMp = currentMp;
+
+  for (const week of store.weeks) {
+    // 1. Sync Order Board Freezer counts & new catalog products
+    const nextOb = week.orderBoard;
+    for (const prevCat of prevOb.categories || []) {
+      let targetCat = nextOb.categories.find((c) => c.id === prevCat.id);
+      if (!targetCat) {
+        targetCat = normalizeObCategory({ ...prevCat, shipDate: '' });
+        nextOb.categories.push(targetCat);
+        nextOb.items[targetCat.id] = [];
+        changed = true;
+      }
+      const targetList = nextOb.items[targetCat.id] || (nextOb.items[targetCat.id] = []);
+      for (const prevItem of prevOb.items?.[prevCat.id] || []) {
+        const cleanPrevName = String(prevItem.name || '').trim().toLowerCase();
+        if (!cleanPrevName) continue;
+        let match =
+          targetList.find((i) => i.id === prevItem.id) ||
+          targetList.find((i) => String(i.name || '').trim().toLowerCase() === cleanPrevName);
+        if (!match) {
+          targetList.push(
+            normalizeObItem(
+              {
+                id: prevItem.id,
+                name: prevItem.name,
+                freezerCases: prevItem.freezerCases,
+                freezerPartial: prevItem.freezerPartial,
+                orderSlot: null,
+              },
+              targetCat.id,
+              targetCat.isPfg
+            )
+          );
+          changed = true;
+        } else if (!match.freezerManual) {
+          if (
+            match.freezerCases !== prevItem.freezerCases ||
+            match.freezerPartial !== prevItem.freezerPartial
+          ) {
+            match.freezerCases = prevItem.freezerCases;
+            match.freezerPartial = prevItem.freezerPartial;
+            changed = true;
+          }
+        }
+      }
+    }
+
+    // 2. Sync Mixed Pallets leftover On Hand & new catalog products
+    const nextMp = week.mixedPallets;
+    const nextAllMp = [...(nextMp.columns.left || []), ...(nextMp.columns.right || [])];
+    const prevAllMp = [...(prevMp.columns.left || []), ...(prevMp.columns.right || [])];
+
+    for (const prevItem of prevAllMp) {
+      const cleanPrevName = String(prevItem.name || '').trim().toLowerCase();
+      if (!cleanPrevName) continue;
+      const leftover = computeProjectedMpLeftover(prevItem);
+      const match =
+        nextAllMp.find((i) => i.id === prevItem.id) ||
+        nextAllMp.find((i) => String(i.name || '').trim().toLowerCase() === cleanPrevName);
+
+      if (!match) {
+        nextMp.columns.right.push(
+          normalizeMpItem({
+            id: prevItem.id,
+            name: prevItem.name,
+            ordered: null,
+            onHand: leftover.onHand,
+            onHandPartial: leftover.onHandPartial,
+            completed: false,
+            pallet: null,
+          })
+        );
+        changed = true;
+      } else if (!match.onHandManual) {
+        if (
+          match.onHand !== leftover.onHand ||
+          match.onHandPartial !== leftover.onHandPartial
+        ) {
+          const wasMet =
+            match.ordered !== null &&
+            match.ordered > 0 &&
+            match.onHand !== null &&
+            match.onHand >= match.ordered;
+          match.onHand = leftover.onHand;
+          match.onHandPartial = leftover.onHandPartial;
+          const nowMet =
+            match.ordered !== null &&
+            match.ordered > 0 &&
+            match.onHand !== null &&
+            match.onHand >= match.ordered;
+          if (nowMet && !match.completed) match.completed = true;
+          else if (wasMet && !nowMet) match.completed = false;
+          changed = true;
+        }
+      }
+    }
+
+    prevOb = nextOb;
+    prevMp = nextMp;
+  }
+
+  return changed;
+}
+
+export function normalizeUpcomingWeekEntry(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    id: String(raw.id || uid('week')),
+    createdAt: Number(raw.createdAt) || Date.now(),
+    label: typeof raw.label === 'string' ? raw.label.trim().slice(0, 40) : '',
+    orderBoard: normalizeObState(raw.orderBoard),
+    mixedPallets: normalizeMpState(raw.mixedPallets),
+  };
+}
+
+export function normalizeUpcomingWeeksStore(raw) {
+  const listRaw = Array.isArray(raw)
+    ? raw
+    : Array.isArray(raw?.weeks)
+      ? raw.weeks
+      : [];
+  const weeks = listRaw
+    .map((entry) => normalizeUpcomingWeekEntry(entry))
+    .filter(Boolean)
+    .slice(0, MAX_UPCOMING_WEEKS);
+  return {
+    version: 1,
+    weeks,
+  };
+}
+
+export function loadUpcomingWeeksStore() {
+  try {
+    const raw = localStorage.getItem(scopedKey(WEEKS_STORAGE_PREFIX));
+    if (!raw) return { version: 1, weeks: [] };
+    return normalizeUpcomingWeeksStore(JSON.parse(raw));
+  } catch {
+    return { version: 1, weeks: [] };
+  }
+}
+
+export function saveUpcomingWeeksStore(store) {
+  const normalized = normalizeUpcomingWeeksStore(store);
+  try {
+    localStorage.setItem(scopedKey(WEEKS_STORAGE_PREFIX), JSON.stringify(normalized));
+  } catch (err) {
+    console.warn('Could not save upcoming weeks:', err);
+  }
+  return normalized;
+}
+
+// ==========================================================================
+// 4. ROLLING 5-SNAPSHOT CATALOG (DAILY CLOCK-CYCLE AUTO + MANUAL ANYTIME)
 // ==========================================================================
 
 export function getLocalDayKey(ts = Date.now()) {
@@ -420,12 +986,15 @@ export function summarizeSnapshot(obState, mpState) {
     }
   }
 
-  const wed = obState?.orders?.order1?.shipDate ? `WED ${obState.orders.order1.shipDate}` : '';
-  const thu = obState?.orders?.order2?.shipDate ? `THURS ${obState.orders.order2.shipDate}` : '';
+  const wedLbl = getOrderDayLabel(obState, 'order1');
+  const thuLbl = getOrderDayLabel(obState, 'order2');
+  const pfgDayLbl = getOrderDayLabel(obState, 'pfg');
+  const wed = obState?.orders?.order1?.shipDate ? `${wedLbl} ${obState.orders.order1.shipDate}` : '';
+  const thu = obState?.orders?.order2?.shipDate ? `${thuLbl} ${obState.orders.order2.shipDate}` : '';
   const pfgCat = (obState?.categories || []).find((c) => c.isPfg);
   const pfgTitle = pfgCat?.title || 'PFG';
   const pfgDate = pfgCat?.shipDate || obState?.orders?.pfg?.shipDate || '';
-  const pfg = pfgDate ? `${pfgTitle} ${pfgDate}` : '';
+  const pfg = pfgDate ? `${pfgTitle}${pfgDayLbl ? ' ' + pfgDayLbl : ''} ${pfgDate}` : '';
   const mp = mpState?.shipDate ? `MP ${mpState.shipDate}` : '';
 
   return {
@@ -436,6 +1005,47 @@ export function summarizeSnapshot(obState, mpState) {
     mixedPalletCount: countDistinctMixedPallets(mpState),
     tags: [wed, thu, pfg, mp].filter(Boolean),
   };
+}
+
+export function listOpenItemsSummary(obState, mpState) {
+  const obOpen = [];
+  const wedLbl = getOrderDayLabel(obState, 'order1');
+  const thuLbl = getOrderDayLabel(obState, 'order2');
+  const pfgCat = (obState?.categories || []).find((c) => c.isPfg);
+  const pfgLbl = pfgCat?.title || 'PFG';
+
+  for (const cat of obState?.categories || []) {
+    for (const item of obState?.items?.[cat.id] || []) {
+      const hasSpec =
+        Boolean(item.orderSlot) &&
+        (item.useStandardPallets || (item.useCaseCounts && item.caseCounts?.length > 0));
+      if (!hasSpec) continue;
+      const stdOk = !item.useStandardPallets || item.completedTallies >= item.standardPallets;
+      const casesOk =
+        !(item.useCaseCounts && item.caseCounts?.length > 0) ||
+        item.caseCounts.every((c) => c.done);
+      if (!stdOk || !casesOk) {
+        const slotLbl =
+          item.orderSlot === 'order1' ? wedLbl : item.orderSlot === 'order2' ? thuLbl : pfgLbl;
+        const detail = item.useStandardPallets
+          ? `${item.completedTallies}/${item.standardPallets} plt`
+          : `${item.caseCounts.filter((c) => c.done).length}/${item.caseCounts.length} plt`;
+        obOpen.push(`${item.name} (${slotLbl} · ${detail})`);
+      }
+    }
+  }
+
+  const mpOpen = [];
+  for (const col of ['left', 'right']) {
+    for (const item of mpState?.columns?.[col] || []) {
+      if (item.ordered !== null && item.ordered > 0 && !item.completed) {
+        const oh = formatOnHandValue(item.onHand, item.onHandPartial) || '0';
+        mpOpen.push(`${item.name} (${oh}/${item.ordered} cs)`);
+      }
+    }
+  }
+
+  return { obOpen, mpOpen, totalOpen: obOpen.length + mpOpen.length };
 }
 
 export function normalizeSnapshotEntry(raw) {

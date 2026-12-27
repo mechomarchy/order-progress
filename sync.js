@@ -2,6 +2,7 @@
    UNIFIED LIVE MULTI-DEVICE SYNC ENGINE (FIREBASE REST + SSE)
    - Syncs Order Board (/order_boards/{boardId}.json),
      Mixed Pallets (/mixed_pallets/{boardId}.json),
+     Upcoming Weeks (/order_boards/{boardId}_WEEKS.json),
      and Rolling 5-Snapshot Catalog (/order_boards/{boardId}_SNAPSHOTS.json).
    - Zero external SDK / zero build step: native fetch() + EventSource.
    - Pulls existing cloud data FIRST on startup so joining devices never overwrite.
@@ -9,7 +10,7 @@
    - Supports ?sandbox=... local test isolation without touching live Firebase.
    ========================================================================== */
 
-import { getActiveNamespace } from './data.js?v=1';
+import { getActiveNamespace } from './data.js?v=3';
 
 const SYNC_CONFIG_KEY = 'order-pallets:sync:v1';
 const LEGACY_OB_SYNC_KEY = 'bakery-order-board:sync:v1';
@@ -283,7 +284,19 @@ export class UnifiedSyncManager {
       onChannelStatus: refreshAggregateStatus,
     });
 
-    this._channels = [this.obChannel, this.mpChannel, this.snapChannel];
+    this.weeksChannel = new ChannelSync({
+      getUrl: () =>
+        this.isConfigured()
+          ? `${this.config.dbUrl}/order_boards/${encodeURIComponent(this.config.boardId)}_WEEKS.json`
+          : '',
+      isValidPayload: (d) =>
+        Boolean(d && typeof d === 'object' && (Array.isArray(d.weeks) || typeof d.version === 'number')),
+      getLocalPayload: callbacks.getWeeksSharedState || (() => null),
+      onRemotePayload: callbacks.onRemoteWeeks || (() => {}),
+      onChannelStatus: refreshAggregateStatus,
+    });
+
+    this._channels = [this.obChannel, this.mpChannel, this.snapChannel, this.weeksChannel];
     this._bindLifecycleEvents();
   }
 
@@ -436,10 +449,11 @@ export class UnifiedSyncManager {
 
     this._setStatus('connecting', 'Connecting…');
 
-    const [obRes, mpRes, snapRes] = await Promise.all([
+    const [obRes, mpRes, snapRes, weeksRes] = await Promise.all([
       this.obChannel.pullNow(),
       this.mpChannel.pullNow(),
       this.snapChannel.pullNow(true),
+      this.weeksChannel.pullNow(true),
     ]);
 
     if (!obRes.ok || !mpRes.ok) {
@@ -467,6 +481,12 @@ export class UnifiedSyncManager {
       const localSnaps = this.snapChannel.getLocalPayload();
       if (localSnaps?.snapshots?.length > 0) {
         await this.snapChannel.pushNow(devId);
+      }
+    }
+    if (weeksRes.ok && !weeksRes.hasData && this.weeksChannel.getLocalPayload()) {
+      const localWeeks = this.weeksChannel.getLocalPayload();
+      if (localWeeks?.weeks?.length > 0) {
+        await this.weeksChannel.pushNow(devId);
       }
     }
 
@@ -509,6 +529,10 @@ export class UnifiedSyncManager {
 
   schedulePushSnapshots() {
     if (this.isConfigured()) this.snapChannel.schedulePush(this.config.deviceId);
+  }
+
+  schedulePushWeeks() {
+    if (this.isConfigured()) this.weeksChannel.schedulePush(this.config.deviceId);
   }
 
   async pullAllIfEmptyThenSeed() {

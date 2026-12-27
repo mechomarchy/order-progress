@@ -1,13 +1,17 @@
 import {
   countDistinctMixedPallets,
+  getOrderDayLabel,
   loadMpState,
   loadObState,
+  loadUpcomingWeeksStore,
   normalizeMpState,
   normalizeObState,
+  normalizeUpcomingWeeksStore,
   saveMpState,
   saveObState,
-} from './data.js?v=1';
-import { UnifiedSyncManager } from './sync.js?v=1';
+  saveUpcomingWeeksStore,
+} from './data.js?v=3';
+import { UnifiedSyncManager } from './sync.js?v=3';
 
 const LEGACY_NAME_MAP = {
   'mult': 'Multigrain',
@@ -69,15 +73,35 @@ function getOrderedCategories(boardState) {
   return [...cats.filter((c) => c.column !== 'right'), ...cats.filter((c) => c.column === 'right')];
 }
 
+const DAY_EXPANSIONS = {
+  MON: 'Monday',
+  TUE: 'Tuesday',
+  TUES: 'Tuesday',
+  WED: 'Wednesday',
+  THU: 'Thursday',
+  THUR: 'Thursday',
+  THURS: 'Thursday',
+  FRI: 'Friday',
+  SAT: 'Saturday',
+  SUN: 'Sunday',
+};
+
+function expandDaySubtitle(shortDay) {
+  const clean = String(shortDay || '').trim().toUpperCase();
+  if (!clean) return '';
+  return `${DAY_EXPANSIONS[clean] || shortDay} Order`;
+}
+
 function getOrderMeta(boardState, slot) {
   const orders = boardState.orders || {};
   if (slot === 'order1') {
     const o = orders.order1 || {};
+    const dayLbl = getOrderDayLabel(boardState, 'order1');
     return {
       slot,
-      shortLabel: 'WED',
+      shortLabel: dayLbl,
       customer: 'US FOODS',
-      subtitle: 'Wednesday Order',
+      subtitle: expandDaySubtitle(dayLbl),
       shipDate: (o.shipDate || '').trim(),
       boardPo: (o.poNumber || '').trim(),
     };
@@ -86,22 +110,24 @@ function getOrderMeta(boardState, slot) {
     const o = orders.pfg || {};
     const pfgCat = (boardState.categories || []).find((c) => c.isPfg);
     const name = (pfgCat?.title || o.label || 'PFG').trim() || 'PFG';
+    const dayLbl = getOrderDayLabel(boardState, 'pfg');
     const shipDate = (o.shipDate || pfgCat?.shipDate || '').trim();
     return {
       slot,
-      shortLabel: name,
+      shortLabel: dayLbl ? `${name} ${dayLbl}` : name,
       customer: name.toUpperCase(),
-      subtitle: '',
+      subtitle: dayLbl ? expandDaySubtitle(dayLbl) : '',
       shipDate,
       boardPo: (o.poNumber || '').trim(),
     };
   }
   const o = orders.order2 || {};
+  const dayLbl = getOrderDayLabel(boardState, 'order2');
   return {
     slot: 'order2',
-    shortLabel: 'THURS',
+    shortLabel: dayLbl,
     customer: 'US FOODS',
-    subtitle: 'Thursday Order',
+    subtitle: expandDaySubtitle(dayLbl),
     shipDate: (o.shipDate || '').trim(),
     boardPo: (o.poNumber || '').trim(),
   };
@@ -135,8 +161,22 @@ function savePrintDraft(slot, shipDate, draft) {
   } catch {}
 }
 
-let obState = loadObState();
-let mpState = loadMpState();
+let liveObState = loadObState();
+let liveMpState = loadMpState();
+let upcomingWeeksStore = loadUpcomingWeeksStore();
+const requestedWeekId = (new URLSearchParams(window.location.search).get('week') || '').trim();
+
+function resolveActiveStates() {
+  if (requestedWeekId && requestedWeekId !== 'current') {
+    const found = (upcomingWeeksStore.weeks || []).find((w) => w.id === requestedWeekId);
+    if (found) {
+      return { ob: found.orderBoard, mp: found.mixedPallets, isStaged: true };
+    }
+  }
+  return { ob: liveObState, mp: liveMpState, isStaged: false };
+}
+
+let { ob: obState, mp: mpState, isStaged: isViewingStagedWeek } = resolveActiveStates();
 let activeSlot = getInitialOrderSlot();
 let currentWholeSubtotal = 0;
 
@@ -161,6 +201,8 @@ const printBtn = document.getElementById('printBtn');
 const syncBadgeEl = document.getElementById('syncBadge');
 const syncDotEl = document.getElementById('syncDot');
 const syncTextEl = document.getElementById('syncText');
+const tabLabelOrder1El = document.getElementById('tabLabelOrder1');
+const tabLabelOrder2El = document.getElementById('tabLabelOrder2');
 const tabDateOrder1El = document.getElementById('tabDateOrder1');
 const tabDateOrder2El = document.getElementById('tabDateOrder2');
 const tabDatePfgEl = document.getElementById('tabDatePfg');
@@ -223,6 +265,8 @@ function renderTabs() {
   const m2 = getOrderMeta(obState, 'order2');
   const mp = getOrderMeta(obState, 'pfg');
 
+  if (tabLabelOrder1El) tabLabelOrder1El.textContent = m1.shortLabel;
+  if (tabLabelOrder2El) tabLabelOrder2El.textContent = m2.shortLabel;
   if (tabDateOrder1El) tabDateOrder1El.textContent = m1.shipDate ? ` ${m1.shipDate}` : '';
   if (tabDateOrder2El) tabDateOrder2El.textContent = m2.shipDate ? ` ${m2.shipDate}` : '';
   if (tabLabelPfgEl) tabLabelPfgEl.textContent = mp.shortLabel;
@@ -335,7 +379,7 @@ function renderSheet({ preserveInputs = false } = {}) {
   }
 
   skuCountFooterEl.textContent = `${totalSkus} whole-pallet SKU${totalSkus === 1 ? '' : 's'}`;
-  sourceFooterEl.textContent = `Order Board • ${meta.shortLabel}${meta.shipDate ? ` (${meta.shipDate})` : ''}`;
+  sourceFooterEl.textContent = `${isViewingStagedWeek ? 'Staged Upcoming Week • ' : ''}Order Board • ${meta.shortLabel}${meta.shipDate ? ` (${meta.shipDate})` : ''}`;
   updateTotalsDisplay();
 }
 
@@ -406,15 +450,24 @@ const syncManager = new UnifiedSyncManager({
   getObSharedState: () => null,
   getMpSharedState: () => null,
   getSnapshotsSharedState: () => null,
+  getWeeksSharedState: () => null,
   onRemoteObState: (remoteData) => {
-    obState = normalizeObState(remoteData);
-    saveObState(obState);
+    liveObState = normalizeObState(remoteData);
+    saveObState(liveObState);
+    ({ ob: obState, mp: mpState, isStaged: isViewingStagedWeek } = resolveActiveStates());
     renderSheet({ preserveInputs: true });
   },
   onRemoteMpState: (remoteData) => {
-    mpState = normalizeMpState(remoteData);
-    saveMpState(mpState);
+    liveMpState = normalizeMpState(remoteData);
+    saveMpState(liveMpState);
+    ({ ob: obState, mp: mpState, isStaged: isViewingStagedWeek } = resolveActiveStates());
     updateTotalsDisplay();
+  },
+  onRemoteWeeks: (remoteWeeks) => {
+    upcomingWeeksStore = normalizeUpcomingWeeksStore(remoteWeeks);
+    saveUpcomingWeeksStore(upcomingWeeksStore);
+    ({ ob: obState, mp: mpState, isStaged: isViewingStagedWeek } = resolveActiveStates());
+    renderSheet({ preserveInputs: true });
   },
   onStatusChange: (info) => {
     syncDotEl.className = 'sync-dot';

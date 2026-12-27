@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Full-bleed Omarchy Flexoki Paper background (no outer frame box, so Android/iOS masks never clip corners) -->
+  <rect x="0" y="0" width="512" height="512" fill="#FFFCF0"/>
+
+  <!-- Centered within W3C 80% maskable safe zone (max extremity radius ~165px < 204.8px safe circle) -->
+  <g transform="translate(256, 256) scale(0.74) translate(-265, -264)">
+    <!-- Row 1: WED Flexoki Orange (#D0772B) Unshaded Circle + Crisp Ink Bar -->
+    <circle cx="142" cy="148" r="35" fill="none" stroke="#D0772B" stroke-width="23"/>
+    <rect x="210" y="128" width="194" height="40" rx="5" fill="#100F0F"/>
+
+    <!-- Row 2: THURS Flexoki Moss Green (#879A39) Unshaded Circle + Crisp Ink Bar -->
+    <circle cx="142" cy="256" r="35" fill="none" stroke="#879A39" stroke-width="23"/>
+    <rect x="210" y="236" width="152" height="40" rx="5" fill="#100F0F"/>
+
+    <!-- Row 3: Freezer/Mixed Flexoki Magenta (#CE5D97) Unshaded Box + Crisp Ink Bar -->
+    <rect x="108" y="330" width="68" height="64" rx="5" fill="none" stroke="#CE5D97" stroke-width="21"/>
+    <rect x="210" y="342" width="102" height="40" rx="5" fill="#100F0F"/>
+
+    <!-- Signature Flexoki Cyan (#3AA99F) Checkmark Badge -->
+    <circle cx="364" cy="358" r="95" fill="#FFFCF0"/>
+    <circle cx="364" cy="358" r="80" fill="#3AA99F"/>
+    <path d="M326 360 L352 386 L404 330" fill="none" stroke="#FFFCF0" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

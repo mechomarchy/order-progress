@@ -329,6 +329,178 @@ button, input {
   gap: 6px;
 }
 
+.bar-left-cluster {
+  gap: 8px;
+}
+
+.bar-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border-card);
+  flex-shrink: 0;
+}
+
+.global-filter-pills .ctrl-btn {
+  min-height: 31px;
+  padding: 5px 11px;
+  font-size: 0.81rem;
+}
+
+/* Multi-Week Workspace Switcher Rail */
+.week-tabs-rail {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.week-tab-btn {
+  min-height: 31px;
+  padding: 5px 10px;
+  font-size: 0.79rem;
+  font-family: var(--font-mono);
+  gap: 6px;
+}
+
+.week-tab-btn.is-current.is-active {
+  background: var(--bg-ctrl-active);
+  border-color: var(--fg-primary);
+  color: var(--fg-primary);
+  font-weight: 800;
+}
+
+.week-tab-btn.is-upcoming {
+  color: var(--ink-yellow);
+  border-color: var(--ink-yellow-border);
+}
+
+.week-tab-btn.is-upcoming.is-active {
+  background: var(--ink-yellow-bg);
+  border-color: var(--ink-yellow);
+  color: var(--ink-yellow);
+  box-shadow: inset 0 0 0 1px var(--ink-yellow);
+  font-weight: 800;
+}
+
+.week-tab-dates {
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0.88;
+}
+
+.add-week-btn {
+  min-height: 31px;
+  padding: 5px 9px;
+  font-size: 0.78rem;
+  border-style: dashed;
+  color: var(--fg-secondary);
+}
+
+.add-week-btn:hover {
+  border-style: solid;
+  border-color: var(--ink-yellow);
+  color: var(--ink-yellow);
+}
+
+/* Staged Future Week Banner */
+.staged-week-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 7px 12px;
+  background: var(--ink-yellow-bg);
+  border-bottom: 2px solid var(--ink-yellow);
+}
+
+.staged-banner-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--fg-primary);
+}
+
+.staged-badge {
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  background: var(--bg-window);
+  border: 1.5px solid var(--ink-yellow);
+  color: var(--ink-yellow);
+  border-radius: var(--radius-ctrl);
+}
+
+.staged-banner-sub {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+
+.staged-banner-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.promote-week-btn {
+  background: var(--ink-green);
+  border-color: var(--ink-green);
+  color: #fffcf0;
+  font-weight: 800;
+}
+
+.promote-week-btn:hover {
+  background: var(--ink-green);
+  border-color: var(--ink-green);
+  filter: brightness(1.08);
+}
+
+.sort-po-btn {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  padding: 4px 9px;
+  gap: 4px;
+  color: var(--fg-secondary);
+}
+
+.sort-po-btn:hover {
+  color: var(--fg-primary);
+  border-color: var(--fg-primary);
+}
+
+.open-items-warning-box {
+  background: var(--ink-yellow-bg);
+  border: 1px solid var(--ink-yellow-border);
+  border-radius: var(--radius-card);
+  padding: 8px 10px;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--fg-primary);
+}
+
+.open-items-warning-box ul {
+  margin: 5px 0 0;
+  padding-left: 17px;
+}
+
+.all-complete-box {
+  background: var(--ink-green-bg);
+  border: 1px solid var(--ink-green-border);
+  border-radius: var(--radius-card);
+  padding: 7px 10px;
+  font-size: 0.77rem;
+  font-weight: 700;
+  color: var(--ink-green);
+}
+
 .snapshot-controls {
   display: inline-flex;
   align-items: center;
@@ -670,6 +842,88 @@ button, input {
   padding: 3px 5px;
   border-radius: var(--radius-ctrl);
   transition: border-color 0.1s ease;
+}
+
+.chip-filter-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  margin: 0 2px 0 3px;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: opacity 0.1s ease, transform 0.1s ease;
+}
+
+.chip-filter-dot:hover {
+  opacity: 1;
+  transform: scale(1.18);
+}
+
+.chip-filter-dot.dot-orange { background: var(--ink-orange); }
+.chip-filter-dot.dot-green  { background: var(--ink-green); }
+
+.chip-input.chip-day {
+  width: 56px;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  border-color: transparent;
+  background: transparent;
+  padding: 3px 4px;
+}
+
+.chip-input.chip-day::placeholder {
+  color: var(--fg-faint);
+  font-weight: 700;
+  opacity: 0.55;
+}
+
+.chip-input.chip-day:hover {
+  border-color: var(--border-soft);
+  background: var(--bg-input);
+}
+
+.chip-input.chip-day:focus {
+  border-color: currentColor;
+  background: var(--bg-input);
+}
+
+/* Live "Still incomplete on This Week" badge inside Next Week rows */
+.prev-wip-badge {
+  border: 1px solid var(--ink-yellow-border);
+  background: var(--ink-yellow-bg);
+  color: var(--ink-yellow);
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: var(--radius-ctrl);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.prev-wip-badge:hover {
+  border-color: var(--ink-yellow);
+  filter: brightness(1.06);
+}
+
+.mp-product-name-wrap .prev-wip-badge {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+}
+
+.mp-product-name-wrap.has-prev-wip .cell-name-input {
+  padding-right: 48px;
 }
 
 .chip-input.chip-date {
@@ -1787,6 +2041,10 @@ body:not(.is-readonly) .ob-item-row:hover .freezer-btn.is-empty {
 
 body.is-readonly .snapshot-controls,
 body.is-readonly .sync-pill,
+body.is-readonly .sort-po-btn,
+body.is-readonly .add-week-btn,
+body.is-readonly .promote-week-btn,
+body.is-readonly .delete-staged-week-btn,
 body.is-readonly .drag-handle,
 body.is-readonly .cat-drag-handle,
 body.is-readonly .cat-action-btn,
@@ -2425,6 +2683,24 @@ body.is-readonly .cell-num-input.is-empty {
 
 .segment-group.two-col {
   grid-template-columns: repeat(2, 1fr);
+}
+
+.segment-group.four-col {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.segment-group.four-col .seg-btn {
+  padding: 7px 4px;
+  font-size: 0.75rem;
+}
+
+.segment-group.four-col .seg-btn small {
+  font-size: 0.63rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .seg-btn {

@@ -3,10 +3,16 @@
 // ==========================================================================
 
 import {
+  getOrderDayLabel,
   normalizeObCategory,
   normalizeObItem,
   uid,
-} from './data.js?v=1';
+} from './data.js?v=3';
+import {
+  getDefaultOrderSlotForItem,
+  relocateObItemInPoOrder,
+  sortObCategoryItemsByPo,
+} from './po-sort.js?v=3';
 
 // ---------- Shared SVG Builders ----------
 export function createTallySvg(count) {
@@ -149,12 +155,17 @@ export function isObItemComplete(item) {
   return stdOk && casesOk;
 }
 
-export function matchesObFilter(item, filter) {
-  if (!filter || filter === 'all') return true;
+export function matchesObFilter(item, filter, orderHighlight = null) {
   if (filter === 'open') {
-    return itemHasOrderSpec(item) && !isObItemComplete(item);
+    if (!itemHasOrderSpec(item) || isObItemComplete(item)) return false;
+  } else if (filter && filter !== 'all') {
+    // Snapshot inspector filter ('order1' | 'order2' | 'pfg')
+    if (item.orderSlot !== filter || !itemHasOrderSpec(item)) return false;
   }
-  return item.orderSlot === filter && itemHasOrderSpec(item);
+  if (orderHighlight) {
+    return item.orderSlot === orderHighlight && itemHasOrderSpec(item);
+  }
+  return true;
 }
 
 function escapeHtml(str) {
@@ -174,20 +185,23 @@ function escapeAttr(str) {
 // ==========================================================================
 
 export function createOrderBoardController(ctx) {
-  let activeFilter = 'all'; // 'all' | 'order1' | 'order2' | 'pfg' | 'open'
+  let activeOrderHighlight = null; // null | 'order1' | 'order2' | 'pfg'
   let editingNameKey = null;
   let editingCategoryId = null;
   let isDragging = false;
 
   const leftColEl = document.getElementById('obLeftColumn');
   const rightColEl = document.getElementById('obRightColumn');
+  const order1DayInput = document.getElementById('obOrder1Day');
   const order1ShipInput = document.getElementById('obOrder1Ship');
   const order1PoInput = document.getElementById('obOrder1Po');
+  const order2DayInput = document.getElementById('obOrder2Day');
   const order2ShipInput = document.getElementById('obOrder2Ship');
   const order2PoInput = document.getElementById('obOrder2Po');
+  const pfgDayInput = document.getElementById('obPfgDay');
   const pfgShipInput = document.getElementById('obPfgShip');
 
-  const filterPillsEl = document.getElementById('obFilterPills');
+  const sortPoBtn = document.getElementById('obSortPoBtn');
   const orderChip1El = document.getElementById('obOrderChip1');
   const orderChip2El = document.getElementById('obOrderChip2');
   const orderChipPfgEl = document.getElementById('obOrderChipPfg');
@@ -195,6 +209,7 @@ export function createOrderBoardController(ctx) {
 
   const getState = () => ctx.getObState();
   const isUnlocked = () => ctx.isEditUnlocked();
+  const getGlobalFilter = () => (ctx.getGlobalFilter ? ctx.getGlobalFilter() : 'all');
   const popoverEl = ctx.popoverEl;
 
   function getCategory(catId) {
@@ -209,17 +224,36 @@ export function createOrderBoardController(ctx) {
     const state = getState();
     const unlocked = isUnlocked();
 
-    for (const inp of [order1ShipInput, order1PoInput, order2ShipInput, order2PoInput, pfgShipInput]) {
+    for (const inp of [
+      order1DayInput,
+      order1ShipInput,
+      order1PoInput,
+      order2DayInput,
+      order2ShipInput,
+      order2PoInput,
+      pfgDayInput,
+      pfgShipInput,
+    ]) {
       if (inp) {
         inp.readOnly = !unlocked;
         inp.tabIndex = unlocked ? 0 : -1;
       }
     }
 
+    const day1 = getOrderDayLabel(state, 'order1');
+    const day2 = getOrderDayLabel(state, 'order2');
+    const dayPfg = getOrderDayLabel(state, 'pfg');
+
+    if (order1DayInput && document.activeElement !== order1DayInput) order1DayInput.value = day1;
     if (document.activeElement !== order1ShipInput) order1ShipInput.value = state.orders.order1.shipDate;
     if (document.activeElement !== order1PoInput) order1PoInput.value = state.orders.order1.poNumber;
+    if (order2DayInput && document.activeElement !== order2DayInput) order2DayInput.value = day2;
     if (document.activeElement !== order2ShipInput) order2ShipInput.value = state.orders.order2.shipDate;
     if (document.activeElement !== order2PoInput) order2PoInput.value = state.orders.order2.poNumber;
+    if (pfgDayInput) {
+      if (document.activeElement !== pfgDayInput) pfgDayInput.value = dayPfg;
+      pfgDayInput.hidden = !unlocked && !dayPfg;
+    }
 
     const pfgCat = state.categories.find((c) => c.isPfg);
     const pfgLabel = pfgCat ? pfgCat.title : 'PFG';
@@ -230,12 +264,23 @@ export function createOrderBoardController(ctx) {
       pfgShipInput.value = pfgDateText || '';
     }
 
-    for (const pill of filterPillsEl.querySelectorAll('[data-ob-filter]')) {
-      pill.classList.toggle('active', pill.dataset.obFilter === activeFilter);
+    // Keep printable pallet-list links pointed at the currently viewed week (and sandbox if any)
+    const activeWeekId = ctx.getActiveWeekId ? ctx.getActiveWeekId() : 'current';
+    const sandbox = new URLSearchParams(window.location.search).get('sandbox');
+    for (const link of document.querySelectorAll('#orderPane a[href^="./pallet-list.html"]')) {
+      const u = new URL(link.getAttribute('href'), window.location.href);
+      if (activeWeekId && activeWeekId !== 'current') {
+        u.searchParams.set('week', activeWeekId);
+      } else {
+        u.searchParams.delete('week');
+      }
+      if (sandbox) u.searchParams.set('sandbox', sandbox);
+      link.setAttribute('href', `./pallet-list.html?${u.searchParams.toString()}`);
     }
-    orderChip1El.classList.toggle('is-active', activeFilter === 'order1');
-    orderChip2El.classList.toggle('is-active', activeFilter === 'order2');
-    orderChipPfgEl.classList.toggle('is-active', activeFilter === 'pfg');
+
+    orderChip1El.classList.toggle('is-active', activeOrderHighlight === 'order1');
+    orderChip2El.classList.toggle('is-active', activeOrderHighlight === 'order2');
+    orderChipPfgEl.classList.toggle('is-active', activeOrderHighlight === 'pfg');
   }
 
   function renderCategory(cat) {
@@ -409,8 +454,8 @@ export function createOrderBoardController(ctx) {
           name: '',
           freezerCases: null,
           freezerPartial: false,
-          orderSlot: cat.isPfg ? 'pfg' : null,
-          useStandardPallets: cat.isPfg,
+          orderSlot: null,
+          useStandardPallets: false,
           standardPallets: 1,
           useCaseCounts: false,
           caseCounts: [],
@@ -437,7 +482,7 @@ export function createOrderBoardController(ctx) {
     row.dataset.itemId = item.id;
     row.dataset.index = String(index);
 
-    if (!matchesObFilter(item, activeFilter)) {
+    if (!matchesObFilter(item, getGlobalFilter(), activeOrderHighlight)) {
       row.classList.add('is-dimmed');
     }
 
@@ -559,6 +604,20 @@ export function createOrderBoardController(ctx) {
     marks.className = 'order-marks';
     const inkClass = getOrderColorClass(item.orderSlot);
     const hasSpec = itemHasOrderSpec(item);
+
+    // If viewing Next Week and this item is STILL incomplete on This Week, show clickable WIP pill
+    const prevWip = ctx.getPrevWeekWip ? ctx.getPrevWeekWip('ob', item) : null;
+    if (prevWip) {
+      const wipBtn = document.createElement('button');
+      wipBtn.type = 'button';
+      wipBtn.className = 'prev-wip-badge';
+      wipBtn.textContent = prevWip.badge;
+      wipBtn.title = prevWip.tooltip;
+      wipBtn.addEventListener('click', () => {
+        if (ctx.switchToPreviousWeek) ctx.switchToPreviousWeek();
+      });
+      marks.appendChild(wipBtn);
+    }
 
     if (hasSpec) {
       if (item.useStandardPallets) {
@@ -923,6 +982,9 @@ export function createOrderBoardController(ctx) {
             if (!target) return;
             target.freezerCases = draftCases;
             target.freezerPartial = draftPartial;
+            if (ctx.isViewingUpcomingWeek && ctx.isViewingUpcomingWeek()) {
+              target.freezerManual = true;
+            }
           });
         }
         ctx.closePopover();
@@ -992,32 +1054,47 @@ export function createOrderBoardController(ctx) {
     const isPfg = Boolean(cat?.isPfg);
     const draft = JSON.parse(JSON.stringify(item));
 
+    // Smart day auto-default when opening an unassigned item:
+    // - 5 orange Wednesday items (6" Sub, House, Lincoln [not Slider], Red Cow, Willy) -> WED
+    // - Items inside PFG / Separate Customer category -> PFG
+    // - Everything else -> THURS
+    let initialFocusSelector = null;
+    if (!draft.orderSlot && !itemHasOrderSpec(item)) {
+      draft.orderSlot = getDefaultOrderSlotForItem(draft, cat);
+      if (!draft.useStandardPallets && !draft.useCaseCounts) {
+        draft.useStandardPallets = true;
+        draft.standardPallets = Math.max(1, draft.standardPallets || 1);
+      }
+      initialFocusSelector = draft.useStandardPallets ? '#stdPalletsInput' : '[data-case-idx="0"]';
+    }
+
     const renderItemBody = (focusSelector = null) => {
       const state = getState();
       const orderColor = getOrderColorClass(draft.orderSlot);
+      const day1Lbl = getOrderDayLabel(state, 'order1');
+      const day2Lbl = getOrderDayLabel(state, 'order2');
+      const dayPfgLbl = getOrderDayLabel(state, 'pfg');
+      const pfgCat = state.categories.find((c) => c.isPfg);
+      const pfgTitle = pfgCat?.title || 'PFG';
+      const rawPfgDate = pfgCat?.shipDate || state.orders.pfg.shipDate || '';
+      const pfgShip =
+        dayPfgLbl && rawPfgDate
+          ? `${dayPfgLbl} ${rawPfgDate}`
+          : dayPfgLbl || rawPfgDate || 'Blue';
 
-      const orderPickerHtml = isPfg
-        ? `
-          <div class="segment-group two-col">
-            <button type="button" class="seg-btn ${draft.orderSlot === 'pfg' ? 'active-blue' : ''}" data-slot="pfg">
-              <span>${escapeHtml(cat?.title || 'PFG')}</span>
-              <small>${escapeHtml(cat?.shipDate || state.orders.pfg.shipDate || 'Blue')}</small>
-            </button>
-            <button type="button" class="seg-btn ${!draft.orderSlot ? 'active-none' : ''}" data-slot="">
-              <span>None</span>
-              <small>Unassigned</small>
-            </button>
-          </div>
-        `
-        : `
-          <div class="segment-group">
+      const orderPickerHtml = `
+          <div class="segment-group four-col">
             <button type="button" class="seg-btn ${draft.orderSlot === 'order1' ? 'active-orange' : ''}" data-slot="order1">
-              <span>WED</span>
-              <small>${escapeHtml(state.orders.order1.shipDate || 'Wed')}</small>
+              <span>${escapeHtml(day1Lbl)}</span>
+              <small>${escapeHtml(state.orders.order1.shipDate || day1Lbl)}</small>
             </button>
             <button type="button" class="seg-btn ${draft.orderSlot === 'order2' ? 'active-green' : ''}" data-slot="order2">
-              <span>THURS</span>
-              <small>${escapeHtml(state.orders.order2.shipDate || 'Thurs')}</small>
+              <span>${escapeHtml(day2Lbl)}</span>
+              <small>${escapeHtml(state.orders.order2.shipDate || day2Lbl)}</small>
+            </button>
+            <button type="button" class="seg-btn ${draft.orderSlot === 'pfg' ? 'active-blue' : ''}" data-slot="pfg">
+              <span>${escapeHtml(pfgTitle)}</span>
+              <small>${escapeHtml(pfgShip)}</small>
             </button>
             <button type="button" class="seg-btn ${!draft.orderSlot ? 'active-none' : ''}" data-slot="">
               <span>None</span>
@@ -1381,11 +1458,28 @@ export function createOrderBoardController(ctx) {
           draft.completed = draft.completedTallies >= draft.standardPallets;
         }
 
+        const wasActive = itemHasOrderSpec(item);
+        const prevSlot = item.orderSlot;
         const normalized = normalizeObItem(draft, catId, isPfg);
+        const nowActive = itemHasOrderSpec(normalized);
+        const shouldRelocate =
+          wasActive !== nowActive ||
+          prevSlot !== normalized.orderSlot ||
+          item.name !== normalized.name;
+
         ctx.mutateOb(() => {
-          const list = getState().items[catId];
+          const s = getState();
+          const list = s.items[catId];
           const idx = list.findIndex((i) => i.id === itemId);
           if (idx !== -1) list[idx] = normalized;
+          if (shouldRelocate) {
+            s.items[catId] = relocateObItemInPoOrder(
+              s.items[catId],
+              normalized.id,
+              getCategory(catId),
+              itemHasOrderSpec
+            );
+          }
         });
         ctx.closePopover();
       };
@@ -1413,6 +1507,13 @@ export function createOrderBoardController(ctx) {
 
     renderItemBody();
     ctx.positionPopover(anchorEl);
+    if (initialFocusSelector) {
+      const el = popoverEl.querySelector(initialFocusSelector);
+      if (el) {
+        el.focus();
+        if (typeof el.select === 'function') el.select();
+      }
+    }
   }
 
   function openCategoryPopover(catId, anchorEl, defaultCol = 'left') {
@@ -1590,12 +1691,15 @@ export function createOrderBoardController(ctx) {
     if (!isUnlocked()) return;
     const state = getState();
     const pfgCat = state.categories.find((c) => c.isPfg);
+    const day1Lbl = getOrderDayLabel(state, 'order1');
+    const day2Lbl = getOrderDayLabel(state, 'order2');
+    const dayPfgLbl = getOrderDayLabel(state, 'pfg');
     const orderTitle =
       slot === 'order1'
-        ? `WED (${state.orders.order1.shipDate || 'Order 1'}${state.orders.order1.poNumber ? ' · PO ' + state.orders.order1.poNumber : ''})`
+        ? `${day1Lbl} (${state.orders.order1.shipDate || 'Order 1'}${state.orders.order1.poNumber ? ' · PO ' + state.orders.order1.poNumber : ''})`
         : slot === 'order2'
-          ? `THURS (${state.orders.order2.shipDate || 'Order 2'}${state.orders.order2.poNumber ? ' · PO ' + state.orders.order2.poNumber : ''})`
-          : `${pfgCat?.title || 'PFG'}${pfgCat?.shipDate || state.orders.pfg.shipDate ? ' (' + (pfgCat?.shipDate || state.orders.pfg.shipDate) + ')' : ''}`;
+          ? `${day2Lbl} (${state.orders.order2.shipDate || 'Order 2'}${state.orders.order2.poNumber ? ' · PO ' + state.orders.order2.poNumber : ''})`
+          : `${pfgCat?.title || 'PFG'}${dayPfgLbl || pfgCat?.shipDate || state.orders.pfg.shipDate ? ' (' + [dayPfgLbl, pfgCat?.shipDate || state.orders.pfg.shipDate].filter(Boolean).join(' ') + ')' : ''}`;
 
     let matchingItems = 0;
     let aheadCount = 0;
@@ -1685,6 +1789,7 @@ export function createOrderBoardController(ctx) {
             s.orders[slot].poNumber = '';
           } else if (slot === 'pfg') {
             s.orders.pfg.shipDate = '';
+            s.orders.pfg.dayLabel = '';
             for (const cat of s.categories) {
               if (cat.isPfg) cat.shipDate = '';
             }
@@ -1989,6 +2094,40 @@ export function createOrderBoardController(ctx) {
     });
   }
 
+  function bindDayLabelInput(inputEl, orderKey, fallbackDay = '') {
+    if (!inputEl) return;
+    let before = '';
+    inputEl.addEventListener('focus', () => {
+      before = getOrderDayLabel(getState(), orderKey);
+      queueMicrotask(() => inputEl.select());
+    });
+    inputEl.addEventListener('change', () => {
+      if (!isUnlocked()) {
+        inputEl.value = getOrderDayLabel(getState(), orderKey);
+        return;
+      }
+      const cleaned = inputEl.value.trim().toUpperCase().slice(0, 8);
+      const nextVal = cleaned || fallbackDay;
+      inputEl.value = nextVal;
+      if (nextVal !== before) {
+        ctx.mutateOb(() => {
+          getState().orders[orderKey].dayLabel = nextVal;
+        });
+      }
+    });
+    inputEl.addEventListener('blur', () => {
+      if (!inputEl.value.trim() && fallbackDay) {
+        inputEl.value = fallbackDay;
+      }
+    });
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') inputEl.blur();
+    });
+  }
+
+  bindDayLabelInput(order1DayInput, 'order1', 'WED');
+  bindDayLabelInput(order2DayInput, 'order2', 'THURS');
+  bindDayLabelInput(pfgDayInput, 'pfg', '');
   bindHeaderInput(order1ShipInput, 'order1', 'shipDate');
   bindHeaderInput(order1PoInput, 'order1', 'poNumber');
   bindHeaderInput(order2ShipInput, 'order2', 'shipDate');
@@ -2016,18 +2155,27 @@ export function createOrderBoardController(ctx) {
     });
   }
 
-  filterPillsEl.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-ob-filter]');
-    if (!btn) return;
-    activeFilter = btn.dataset.obFilter;
-    render();
-  });
+  if (sortPoBtn) {
+    sortPoBtn.addEventListener('click', () => {
+      if (!isUnlocked()) return;
+      ctx.mutateOb(() => {
+        const s = getState();
+        for (const cat of s.categories) {
+          s.items[cat.id] = sortObCategoryItemsByPo(
+            s.items[cat.id] || [],
+            cat,
+            itemHasOrderSpec
+          );
+        }
+      }, 'Restored PO sort order on Order Board');
+    });
+  }
 
   for (const btn of document.querySelectorAll('[data-ob-filter-btn]')) {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const slot = btn.dataset.obFilterBtn;
-      activeFilter = activeFilter === slot ? 'all' : slot;
+      activeOrderHighlight = activeOrderHighlight === slot ? null : slot;
       render();
     });
   }
@@ -2036,7 +2184,7 @@ export function createOrderBoardController(ctx) {
     chip.addEventListener('click', (e) => {
       if (e.target.closest('input, button, a')) return;
       const slot = chip.dataset.obOrderFilter;
-      activeFilter = activeFilter === slot ? 'all' : slot;
+      activeOrderHighlight = activeOrderHighlight === slot ? null : slot;
       render();
     });
   }
@@ -2049,6 +2197,12 @@ export function createOrderBoardController(ctx) {
 
   return {
     render,
+    clearOrderHighlight: () => {
+      if (activeOrderHighlight !== null) {
+        activeOrderHighlight = null;
+        render();
+      }
+    },
     isBusy: () => Boolean(isDragging || editingNameKey || editingCategoryId),
     resetTransientEditing: () => {
       editingNameKey = null;
@@ -2069,7 +2223,10 @@ export function renderOrderBoardSnapshotPane(obState, filter = 'all') {
 
   const pfgCat = (obState.categories || []).find((c) => c.isPfg);
   const pfgLabel = pfgCat?.title || 'PFG';
+  const pfgDay = getOrderDayLabel(obState, 'pfg');
   const pfgDate = pfgCat?.shipDate || obState.orders?.pfg?.shipDate || '—';
+  const wedLbl = getOrderDayLabel(obState, 'order1');
+  const thuLbl = getOrderDayLabel(obState, 'order2');
 
   const header = document.createElement('div');
   header.className = 'snap-pane-header';
@@ -2079,9 +2236,9 @@ export function renderOrderBoardSnapshotPane(obState, filter = 'all') {
       <span class="pane-path">order-board (snapshot)</span>
     </div>
     <div class="snap-meta-badges">
-      <span class="snap-order-badge badge-orange">WED ${escapeHtml(obState.orders?.order1?.shipDate || '—')}${obState.orders?.order1?.poNumber ? ' · PO ' + escapeHtml(obState.orders.order1.poNumber) : ''}</span>
-      <span class="snap-order-badge badge-green">THURS ${escapeHtml(obState.orders?.order2?.shipDate || '—')}${obState.orders?.order2?.poNumber ? ' · PO ' + escapeHtml(obState.orders.order2.poNumber) : ''}</span>
-      <span class="snap-order-badge badge-blue">${escapeHtml(pfgLabel)} ${escapeHtml(pfgDate)}</span>
+      <span class="snap-order-badge badge-orange">${escapeHtml(wedLbl)} ${escapeHtml(obState.orders?.order1?.shipDate || '—')}${obState.orders?.order1?.poNumber ? ' · PO ' + escapeHtml(obState.orders.order1.poNumber) : ''}</span>
+      <span class="snap-order-badge badge-green">${escapeHtml(thuLbl)} ${escapeHtml(obState.orders?.order2?.shipDate || '—')}${obState.orders?.order2?.poNumber ? ' · PO ' + escapeHtml(obState.orders.order2.poNumber) : ''}</span>
+      <span class="snap-order-badge badge-blue">${escapeHtml(pfgLabel)}${pfgDay ? ' ' + escapeHtml(pfgDay) : ''} ${escapeHtml(pfgDate)}</span>
     </div>
   `;
   pane.appendChild(header);
