@@ -34,25 +34,26 @@ import {
   saveUpcomingWeeksStore,
   syncSharedPhysicalBackToCurrent,
   syncUpcomingWeeksInventory,
-} from './data.js?v=7';
+} from './data.js?v=8';
 import {
   isMpItemActive,
   sortItemsByMasterOrder,
   sortMixedPalletsByPo,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=7';
+} from './po-sort.js?v=8';
 import {
   DEFAULT_BOARD_ID,
   DEFAULT_FIREBASE_URL,
   UnifiedSyncManager,
-} from './sync.js?v=7';
+} from './sync.js?v=8';
 import {
   createDragSvg,
   createOrderBoardController,
   itemHasOrderSpec,
-} from './order-board-ui.js?v=7';
-import { createMixedPalletsController } from './mixed-pallets-ui.js?v=7';
-import { createSnapshotViewerController } from './snapshots-ui.js?v=7';
+} from './order-board-ui.js?v=8';
+import { createMixedPalletsController } from './mixed-pallets-ui.js?v=8';
+import { createSnapshotViewerController } from './snapshots-ui.js?v=8';
+import { createWorkOrdersController } from './work-orders-ui.js?v=8';
 
 // ---------- Local Per-Device Preference Keys (Never synced across devices) ----------
 const THEME_KEY = 'order-pallets:theme:v1';
@@ -143,10 +144,12 @@ let syncManager = null;
 const workspaceGridEl = document.getElementById('workspaceGrid');
 const orderPaneEl = document.getElementById('orderPane');
 const mixedPaneEl = document.getElementById('mixedPane');
+const workOrdersPaneEl = document.getElementById('workOrdersPane');
 const obTopbarEl = orderPaneEl?.querySelector('.pane-topbar') || null;
 const mpTopbarEl = mixedPaneEl?.querySelector('.pane-topbar') || null;
 let lastSyncedTopbarMinH = '';
 let topbarSyncRaf = 0;
+let woController = null;
 const viewBtns = Array.from(document.querySelectorAll('[data-view-btn]'));
 const globalFilterPillsEl = document.getElementById('globalFilterPills');
 const weekBarSepEl = document.getElementById('weekBarSep');
@@ -299,14 +302,16 @@ if (globalFilterPillsEl) {
 }
 
 // Track focused pane in Split View for Omarchy active-window border highlight
-orderPaneEl.addEventListener('pointerdown', () => {
-  orderPaneEl.classList.add('is-focused-pane');
-  mixedPaneEl.classList.remove('is-focused-pane');
-});
-mixedPaneEl.addEventListener('pointerdown', () => {
-  mixedPaneEl.classList.add('is-focused-pane');
-  orderPaneEl.classList.remove('is-focused-pane');
-});
+function setFocusedPane(targetPane) {
+  for (const p of [orderPaneEl, mixedPaneEl, workOrdersPaneEl]) {
+    if (p) p.classList.toggle('is-focused-pane', p === targetPane);
+  }
+}
+orderPaneEl.addEventListener('pointerdown', () => setFocusedPane(orderPaneEl));
+mixedPaneEl.addEventListener('pointerdown', () => setFocusedPane(mixedPaneEl));
+if (workOrdersPaneEl) {
+  workOrdersPaneEl.addEventListener('pointerdown', () => setFocusedPane(workOrdersPaneEl));
+}
 
 // ---------- Toast & Popover Lifecycle ----------
 function showToast(message, showUndo = false, customAction = null) {
@@ -1613,6 +1618,7 @@ const controllerCtx = {
 const obController = createOrderBoardController(controllerCtx);
 const mpController = createMixedPalletsController(controllerCtx);
 const snapshotViewer = createSnapshotViewerController(controllerCtx);
+woController = createWorkOrdersController(controllerCtx);
 
 takeSnapshotBtn.addEventListener('click', () => captureManualSnapshot('', false));
 openSnapshotsBtn.addEventListener('click', () => snapshotViewer.open());
@@ -1664,6 +1670,7 @@ function applyEditLockUI() {
       ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>'
       : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
   }
+  if (woController) woController.syncVisibility();
   scheduleSplitTopbarSync();
 }
 
@@ -2060,7 +2067,7 @@ if ('serviceWorker' in navigator) {
       });
       return;
     }
-    navigator.serviceWorker.register('./sw.js?v=7').catch((err) => {
+    navigator.serviceWorker.register('./sw.js?v=8').catch((err) => {
       console.warn('Service worker registration failed:', err);
     });
   });

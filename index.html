@@ -28,7 +28,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
 </head>
 <body>
   <!-- Omarchy Top Bar: View Mode Switcher | Global All/Open | Multi-Week Tabs | Snapshots | Flexoki Light/Dark | Sync & Lock -->
@@ -166,41 +166,70 @@
       </div>
     </section>
 
-    <!-- RIGHT WINDOW PANE: MIXED PALLETS -->
-    <section class="workspace-pane" id="mixedPane" aria-label="Mixed Pallets">
-      <div class="pane-topbar">
-        <div class="order-chip chip-green mp-order-chip" aria-label="Mixed Pallets shipment information">
-          <span class="chip-label-static ink-green">MIXED</span>
-          <span class="chip-sep" aria-hidden="true">SHIP</span>
-          <input type="text" class="chip-input chip-date ink-green" id="mpShipDateInput" aria-label="Mixed Pallets Ship Date" placeholder="Date" autocomplete="off" spellcheck="false" />
-          <span class="chip-sep" aria-hidden="true">ORD #</span>
-          <input type="text" class="chip-input chip-order ink-green" id="mpOrderNumInput" aria-label="Mixed Pallets Order Number" placeholder="Order #" autocomplete="off" spellcheck="false" />
+    <!-- RIGHT COLUMN STACK: MIXED PALLETS (TOP) + WHEREFOUR WORK ORDERS (BOTTOM, EDIT MODE ONLY) -->
+    <div class="workspace-right-stack" id="workspaceRightStack">
+      <!-- TOP RIGHT WINDOW PANE: MIXED PALLETS -->
+      <section class="workspace-pane" id="mixedPane" aria-label="Mixed Pallets">
+        <div class="pane-topbar">
+          <div class="order-chip chip-green mp-order-chip" aria-label="Mixed Pallets shipment information">
+            <span class="chip-label-static ink-green">MIXED</span>
+            <span class="chip-sep" aria-hidden="true">SHIP</span>
+            <input type="text" class="chip-input chip-date ink-green" id="mpShipDateInput" aria-label="Mixed Pallets Ship Date" placeholder="Date" autocomplete="off" spellcheck="false" />
+            <span class="chip-sep" aria-hidden="true">ORD #</span>
+            <input type="text" class="chip-input chip-order ink-green" id="mpOrderNumInput" aria-label="Mixed Pallets Order Number" placeholder="Order #" autocomplete="off" spellcheck="false" />
+          </div>
+
+          <div class="pane-topbar-actions">
+            <button type="button" class="ctrl-btn inactive-toggle-pill" id="mpToggleInactiveBtn" aria-pressed="false" title="Show or hide inactive (unordered) items on Mixed Pallets">
+              <span id="mpToggleInactiveLabel">Inactive</span>
+            </button>
+
+            <button type="button" class="ctrl-btn sort-po-btn" id="mpSortPoBtn" title="Restore your saved default sort order on Mixed Pallets (Ordered > 0 on left, inactive on right)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+              <span>Sort</span>
+            </button>
+
+            <button type="button" class="ctrl-btn edit-sort-btn" id="mpEditDefaultSortBtn" title="Open popup to reorganize the permanent default sort order for Mixed Pallets">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></svg>
+              <span>Edit Sort</span>
+            </button>
+          </div>
         </div>
 
-        <div class="pane-topbar-actions">
-          <button type="button" class="ctrl-btn inactive-toggle-pill" id="mpToggleInactiveBtn" aria-pressed="false" title="Show or hide inactive (unordered) items on Mixed Pallets">
-            <span id="mpToggleInactiveLabel">Inactive</span>
-          </button>
-
-          <button type="button" class="ctrl-btn sort-po-btn" id="mpSortPoBtn" title="Restore your saved default sort order on Mixed Pallets (Ordered > 0 on left, inactive on right)">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
-            <span>Sort</span>
-          </button>
-
-          <button type="button" class="ctrl-btn edit-sort-btn" id="mpEditDefaultSortBtn" title="Open popup to reorganize the permanent default sort order for Mixed Pallets">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></svg>
-            <span>Edit Sort</span>
-          </button>
+        <div class="pane-body">
+          <div class="mp-board-columns">
+            <section class="mp-col-card" id="mpLeftCard" aria-label="Mixed Pallets left column"></section>
+            <section class="mp-col-card" id="mpRightCard" aria-label="Mixed Pallets right column"></section>
+          </div>
         </div>
-      </div>
+      </section>
 
-      <div class="pane-body">
-        <div class="mp-board-columns">
-          <section class="mp-col-card" id="mpLeftCard" aria-label="Mixed Pallets left column"></section>
-          <section class="mp-col-card" id="mpRightCard" aria-label="Mixed Pallets right column"></section>
+      <!-- BOTTOM RIGHT WINDOW PANE: WHEREFOUR WORK ORDERS (STRICTLY EDIT MODE ONLY) -->
+      <section class="workspace-pane wo-pane" id="workOrdersPane" aria-label="Wherefour Work Orders" hidden>
+        <div class="pane-topbar wo-topbar">
+          <div class="order-chip chip-cyan wo-header-chip" aria-label="Wherefour Work Orders summary">
+            <span class="chip-label-static ink-cyan">WORK ORDERS</span>
+            <span class="wo-summary-badge" id="woSummaryBadge">Ready</span>
+            <a href="https://authenticgourmet.wherefour.com/production/work_orders" target="_blank" rel="noopener" class="chip-icon-btn ink-cyan" title="Open Wherefour Work Orders list ↗" aria-label="Open Wherefour Work Orders list">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </a>
+          </div>
+
+          <div class="pane-topbar-actions">
+            <span class="wo-bridge-pill is-offline" id="woBridgeStatus">Bridge</span>
+            <button type="button" class="ctrl-btn wo-refresh-btn" id="woRefreshBtn" title="Refresh active &amp; pending Work Orders from Wherefour">
+              <svg class="wo-refresh-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              <span>Refresh</span>
+            </button>
+            <button type="button" class="ctrl-btn wo-collapse-btn" id="woCollapsePaneBtn" aria-expanded="true" title="Collapse Work Orders panel">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+            </button>
+          </div>
         </div>
-      </div>
-    </section>
+
+        <div class="pane-body wo-pane-body" id="woPaneBody"></div>
+      </section>
+    </div>
   </main>
 
   <!-- READ-ONLY SNAPSHOT CATALOG & VIEWER OVERLAY (Never populates live front page!) -->
@@ -259,6 +288,6 @@
   <!-- Subtle Toast Notification -->
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=7"></script>
+  <script type="module" src="./app.js?v=8"></script>
 </body>
 </html>
