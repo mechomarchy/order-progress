@@ -11,17 +11,17 @@ import {
   parseOnHandInput,
   parsePalletNumber,
   uid,
-} from './data.js?v=8';
+} from './data.js?v=9';
 import {
   insertMpItemInPoOrder,
   isMpItemActive,
   sortMixedPalletsByPo,
-} from './po-sort.js?v=8';
+} from './po-sort.js?v=9';
 import {
   createCheckSvg,
   createDragSvg,
   createPencilSvg,
-} from './order-board-ui.js?v=8';
+} from './order-board-ui.js?v=9';
 
 const FIELD_ORDER = ['name', 'ordered', 'onHand', 'pallet'];
 const MP_SHOW_INACTIVE_BASE = 'order-pallets:mp-show-inactive:v1';

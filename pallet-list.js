@@ -10,8 +10,8 @@ import {
   saveMpState,
   saveObState,
   saveUpcomingWeeksStore,
-} from './data.js?v=8';
-import { UnifiedSyncManager } from './sync.js?v=8';
+} from './data.js?v=9';
+import { UnifiedSyncManager } from './sync.js?v=9';
 
 const LEGACY_NAME_MAP = {
   'mult': 'Multigrain',

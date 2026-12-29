@@ -597,10 +597,15 @@ export function createWorkOrdersController(ctx) {
     // Left: step number + project/product title
     const titleCell = document.createElement('div');
     titleCell.className = 'wo-step-title';
-    const displayTitle = step.bom_title || step.item_name || `Step ${step.step_number}`;
+    const rawBom = (step.bom_title || '').trim();
+    const fallbackItem = (step.item_name || '').trim();
+    const displayTitle =
+      rawBom && !/^Step\s+\d+$/i.test(rawBom)
+        ? rawBom
+        : fallbackItem || rawBom || `Step ${step.step_number}`;
     const subHint =
-      step.item_name && step.item_name.toLowerCase() !== displayTitle.toLowerCase()
-        ? ` → ${step.item_name}`
+      fallbackItem && fallbackItem.toLowerCase() !== displayTitle.toLowerCase()
+        ? ` → ${fallbackItem}`
         : '';
     titleCell.title = `#${step.step_number} ${displayTitle}${subHint}`;
 
@@ -618,15 +623,12 @@ export function createWorkOrdersController(ctx) {
     }
     row.appendChild(titleCell);
 
-    // Middle: expected yield (or produced yield when completed)
+    // Middle: expected yield (or produced yield when completed — omit gray timestamp clutter)
     const yieldCell = document.createElement('div');
     yieldCell.className = 'wo-step-yield';
     if (step.state === 'completed') {
       const prodLabel = step.produced_text || step.expected_text || 'Done';
-      yieldCell.innerHTML = `
-        <span class="wo-yield-qty">${escapeHtml(prodLabel)}</span>
-        ${step.finished_at ? `<span class="wo-yield-mult" title="Finished ${escapeAttr(step.finished_at)}">${escapeHtml(step.finished_at.replace(/^\d{1,2}\/\d{1,2}\/\d{2,4}\s*/, ''))}</span>` : ''}
-      `;
+      yieldCell.innerHTML = `<span class="wo-yield-qty">${escapeHtml(prodLabel)}</span>`;
     } else {
       yieldCell.innerHTML = `
         <span class="wo-yield-qty">${escapeHtml(step.expected_text || '—')}</span>

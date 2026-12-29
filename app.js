@@ -34,26 +34,26 @@ import {
   saveUpcomingWeeksStore,
   syncSharedPhysicalBackToCurrent,
   syncUpcomingWeeksInventory,
-} from './data.js?v=8';
+} from './data.js?v=9';
 import {
   isMpItemActive,
   sortItemsByMasterOrder,
   sortMixedPalletsByPo,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=8';
+} from './po-sort.js?v=9';
 import {
   DEFAULT_BOARD_ID,
   DEFAULT_FIREBASE_URL,
   UnifiedSyncManager,
-} from './sync.js?v=8';
+} from './sync.js?v=9';
 import {
   createDragSvg,
   createOrderBoardController,
   itemHasOrderSpec,
-} from './order-board-ui.js?v=8';
-import { createMixedPalletsController } from './mixed-pallets-ui.js?v=8';
-import { createSnapshotViewerController } from './snapshots-ui.js?v=8';
-import { createWorkOrdersController } from './work-orders-ui.js?v=8';
+} from './order-board-ui.js?v=9';
+import { createMixedPalletsController } from './mixed-pallets-ui.js?v=9';
+import { createSnapshotViewerController } from './snapshots-ui.js?v=9';
+import { createWorkOrdersController } from './work-orders-ui.js?v=9';
 
 // ---------- Local Per-Device Preference Keys (Never synced across devices) ----------
 const THEME_KEY = 'order-pallets:theme:v1';
@@ -2067,7 +2067,7 @@ if ('serviceWorker' in navigator) {
       });
       return;
     }
-    navigator.serviceWorker.register('./sw.js?v=8').catch((err) => {
+    navigator.serviceWorker.register('./sw.js?v=9').catch((err) => {
       console.warn('Service worker registration failed:', err);
     });
   });

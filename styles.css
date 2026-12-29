@@ -4094,7 +4094,7 @@ body.is-readonly .pin-badge {
 
 .wo-step-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) auto auto;
+  grid-template-columns: minmax(100px, 1fr) auto auto;
   align-items: center;
   gap: 8px;
   min-height: 33px;
