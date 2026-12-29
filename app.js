@@ -34,25 +34,25 @@ import {
   saveUpcomingWeeksStore,
   syncSharedPhysicalBackToCurrent,
   syncUpcomingWeeksInventory,
-} from './data.js?v=6';
+} from './data.js?v=7';
 import {
   isMpItemActive,
   sortItemsByMasterOrder,
   sortMixedPalletsByPo,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=6';
+} from './po-sort.js?v=7';
 import {
   DEFAULT_BOARD_ID,
   DEFAULT_FIREBASE_URL,
   UnifiedSyncManager,
-} from './sync.js?v=6';
+} from './sync.js?v=7';
 import {
   createDragSvg,
   createOrderBoardController,
   itemHasOrderSpec,
-} from './order-board-ui.js?v=6';
-import { createMixedPalletsController } from './mixed-pallets-ui.js?v=6';
-import { createSnapshotViewerController } from './snapshots-ui.js?v=6';
+} from './order-board-ui.js?v=7';
+import { createMixedPalletsController } from './mixed-pallets-ui.js?v=7';
+import { createSnapshotViewerController } from './snapshots-ui.js?v=7';
 
 // ---------- Local Per-Device Preference Keys (Never synced across devices) ----------
 const THEME_KEY = 'order-pallets:theme:v1';
@@ -143,6 +143,10 @@ let syncManager = null;
 const workspaceGridEl = document.getElementById('workspaceGrid');
 const orderPaneEl = document.getElementById('orderPane');
 const mixedPaneEl = document.getElementById('mixedPane');
+const obTopbarEl = orderPaneEl?.querySelector('.pane-topbar') || null;
+const mpTopbarEl = mixedPaneEl?.querySelector('.pane-topbar') || null;
+let lastSyncedTopbarMinH = '';
+let topbarSyncRaf = 0;
 const viewBtns = Array.from(document.querySelectorAll('[data-view-btn]'));
 const globalFilterPillsEl = document.getElementById('globalFilterPills');
 const weekBarSepEl = document.getElementById('weekBarSep');
@@ -253,6 +257,7 @@ function setViewMode(mode) {
     btn.classList.toggle('is-active', isAct);
     btn.setAttribute('aria-selected', String(isAct));
   }
+  scheduleSplitTopbarSync();
 }
 
 for (const btn of viewBtns) {
@@ -1659,6 +1664,7 @@ function applyEditLockUI() {
       ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>'
       : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
   }
+  scheduleSplitTopbarSync();
 }
 
 function setEditUnlocked(unlocked) {
@@ -2054,17 +2060,62 @@ if ('serviceWorker' in navigator) {
       });
       return;
     }
-    navigator.serviceWorker.register('./sw.js?v=6').catch((err) => {
+    navigator.serviceWorker.register('./sw.js?v=7').catch((err) => {
       console.warn('Service worker registration failed:', err);
     });
   });
 }
+
+// ---------- Split View Topbar Height Alignment ----------
+function syncSplitTopbarHeights() {
+  if (!workspaceGridEl || !obTopbarEl || !mpTopbarEl) return;
+  const isSplitSideBySide =
+    activeViewMode === 'split' &&
+    window.innerWidth > 1040 &&
+    Math.abs(orderPaneEl.getBoundingClientRect().top - mixedPaneEl.getBoundingClientRect().top) < 4;
+
+  if (!isSplitSideBySide) {
+    if (lastSyncedTopbarMinH !== '') {
+      workspaceGridEl.style.removeProperty('--split-topbar-min-h');
+      lastSyncedTopbarMinH = '';
+    }
+    return;
+  }
+
+  // Temporarily clear synced min-height to measure both natural heights cleanly
+  workspaceGridEl.style.removeProperty('--split-topbar-min-h');
+  const obH = obTopbarEl.offsetHeight;
+  const mpH = mpTopbarEl.offsetHeight;
+  const maxH = Math.max(obH, mpH);
+  const nextVal = maxH > 0 ? `${maxH}px` : '';
+  if (nextVal) {
+    workspaceGridEl.style.setProperty('--split-topbar-min-h', nextVal);
+  }
+  lastSyncedTopbarMinH = nextVal;
+}
+
+function scheduleSplitTopbarSync() {
+  if (topbarSyncRaf) cancelAnimationFrame(topbarSyncRaf);
+  topbarSyncRaf = requestAnimationFrame(() => {
+    topbarSyncRaf = 0;
+    syncSplitTopbarHeights();
+  });
+}
+
+if (typeof ResizeObserver !== 'undefined' && obTopbarEl && mpTopbarEl) {
+  const topbarRo = new ResizeObserver(scheduleSplitTopbarSync);
+  topbarRo.observe(workspaceGridEl);
+  topbarRo.observe(obTopbarEl);
+  topbarRo.observe(mpTopbarEl);
+}
+window.addEventListener('resize', scheduleSplitTopbarSync);
 
 // ---------- Boot ----------
 applyTheme(activeTheme);
 setViewMode(activeViewMode);
 applyEditLockUI();
 renderAll();
+scheduleSplitTopbarSync();
 
 syncManager = new UnifiedSyncManager({
   getObSharedState: () => (isEditUnlocked ? obState : null),

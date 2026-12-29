@@ -10,7 +10,7 @@
    - Supports ?sandbox=... local test isolation without touching live Firebase.
    ========================================================================== */
 
-import { getActiveNamespace } from './data.js?v=6';
+import { getActiveNamespace } from './data.js?v=7';
 
 const SYNC_CONFIG_KEY = 'order-pallets:sync:v1';
 const LEGACY_OB_SYNC_KEY = 'bakery-order-board:sync:v1';

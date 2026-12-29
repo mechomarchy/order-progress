@@ -317,7 +317,7 @@ button, input {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  padding: 7px 10px;
+  padding: 5px 10px;
   background: var(--bg-bar);
   border-bottom: 2px solid var(--border-card);
 }
@@ -465,8 +465,9 @@ button, input {
 
 .sort-po-btn {
   font-family: var(--font-mono);
-  font-size: 0.76rem;
-  padding: 4px 9px;
+  font-size: 0.73rem;
+  height: 30px;
+  padding: 0 8px;
   gap: 4px;
   color: var(--fg-secondary);
 }
@@ -675,7 +676,7 @@ button, input {
    ========================================================================== */
 
 .workspace-grid {
-  padding: 10px;
+  padding: 8px 10px 10px;
   display: grid;
   gap: 10px;
   align-items: start;
@@ -728,10 +729,27 @@ button, input {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px 8px;
-  padding: 8px 12px;
+  gap: 5px 6px;
+  padding: 5px 10px;
+  min-height: max(42px, var(--split-topbar-min-h, 0px));
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-card);
+}
+
+.pane-topbar-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.pane-topbar-actions:empty {
+  display: none;
+}
+
+body.is-readonly #orderPane .pane-topbar-actions {
+  display: none;
 }
 
 .pane-title-tag {
@@ -769,17 +787,18 @@ button, input {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
 }
 
 .order-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  min-height: 30px;
   background: var(--bg-window);
   border: 1.5px solid var(--border-ctrl);
   border-radius: var(--radius-ctrl);
-  padding: 2px 4px 2px 5px;
+  padding: 2px 3px 2px 3px;
   transition: border-color 0.12s ease, background 0.12s ease;
 }
 
@@ -803,32 +822,43 @@ button, input {
 }
 
 .mp-order-chip {
-  padding-left: 9px;
+  padding: 2px 5px 2px 4px;
   gap: 5px;
 }
 
-.chip-label-btn {
+.chip-label-btn,
+.chip-label-static {
   border: none;
   background: transparent;
   font-family: var(--font-mono);
-  font-size: 0.82rem;
+  font-size: 0.76rem;
   font-weight: 800;
-  letter-spacing: 0.02em;
-  padding: 4px 7px;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+  padding: 3px 4px;
   border-radius: var(--radius-ctrl);
-  cursor: pointer;
   user-select: none;
+  flex-shrink: 0;
+}
+
+.chip-label-btn {
+  cursor: pointer;
 }
 
 .chip-label-btn:hover {
   background: var(--bg-ctrl-hover);
 }
 
+.chip-label-static {
+  padding-right: 6px;
+  border-right: 1px solid var(--border-soft);
+}
+
 .chip-sep {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   color: var(--fg-faint);
   user-select: none;
 }
@@ -836,45 +866,24 @@ button, input {
 .chip-input {
   border: 1px solid var(--border-soft);
   background: var(--bg-input);
-  font-size: 0.89rem;
+  font-size: 0.81rem;
   font-weight: 800;
   text-align: center;
-  padding: 3px 5px;
+  padding: 2px 3px;
   border-radius: var(--radius-ctrl);
   transition: border-color 0.1s ease;
 }
 
-.chip-filter-dot {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  border: none;
-  padding: 0;
-  margin: 0 2px 0 3px;
-  cursor: pointer;
-  flex-shrink: 0;
-  opacity: 0.72;
-  transition: opacity 0.1s ease, transform 0.1s ease;
-}
-
-.chip-filter-dot:hover {
-  opacity: 1;
-  transform: scale(1.18);
-}
-
-.chip-filter-dot.dot-orange { background: var(--ink-orange); }
-.chip-filter-dot.dot-green  { background: var(--ink-green); }
-
 .chip-input.chip-day {
-  width: 56px;
+  width: 46px;
   font-family: var(--font-mono);
-  font-size: 0.82rem;
+  font-size: 0.76rem;
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   text-transform: uppercase;
   border-color: transparent;
   background: transparent;
-  padding: 3px 4px;
+  padding: 2px 2px;
 }
 
 .chip-input.chip-day::placeholder {
@@ -927,15 +936,15 @@ button, input {
 }
 
 .chip-input.chip-date {
-  width: 82px;
+  width: 74px;
 }
 
 .chip-input.chip-po {
-  width: 90px;
+  width: 80px;
 }
 
 .chip-input.chip-order {
-  width: 102px;
+  width: 92px;
 }
 
 .chip-input:hover {
@@ -949,8 +958,8 @@ button, input {
 }
 
 .chip-icon-btn {
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   border-radius: var(--radius-ctrl);
   border: 1px solid transparent;
   background: transparent;
@@ -992,7 +1001,7 @@ button, input {
 }
 
 .pane-body {
-  padding: 12px;
+  padding: 10px;
 }
 
 /* ==========================================================================
@@ -3413,9 +3422,10 @@ body.is-readonly .pin-badge {
 
 .edit-sort-btn {
   font-family: var(--font-mono);
-  font-size: 0.76rem;
-  padding: 4px 9px;
-  gap: 5px;
+  font-size: 0.73rem;
+  height: 30px;
+  padding: 0 8px;
+  gap: 4px;
   color: var(--fg-secondary);
 }
 
@@ -3456,9 +3466,10 @@ body.is-readonly .pin-badge {
 .inactive-toggle-pill,
 .cat-inactive-pill {
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   font-weight: 800;
-  padding: 4px 9px;
+  height: 30px;
+  padding: 0 9px;
   gap: 5px;
   color: var(--fg-muted);
   border: 1px dashed var(--border-ctrl);

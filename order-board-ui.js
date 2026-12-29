@@ -8,11 +8,11 @@ import {
   normalizeObCategory,
   normalizeObItem,
   uid,
-} from './data.js?v=6';
+} from './data.js?v=7';
 import {
   getDefaultOrderSlotForItem,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=6';
+} from './po-sort.js?v=7';
 
 // ---------- Shared SVG Builders ----------
 export function createTallySvg(count) {
@@ -2467,8 +2467,8 @@ export function renderOrderBoardSnapshotPane(obState, filter = 'all') {
       <span class="pane-path">order-board (snapshot)</span>
     </div>
     <div class="snap-meta-badges">
-      <span class="snap-order-badge badge-orange">${escapeHtml(wedLbl)} ${escapeHtml(obState.orders?.order1?.shipDate || '—')}${obState.orders?.order1?.poNumber ? ' · PO ' + escapeHtml(obState.orders.order1.poNumber) : ''}</span>
-      <span class="snap-order-badge badge-green">${escapeHtml(thuLbl)} ${escapeHtml(obState.orders?.order2?.shipDate || '—')}${obState.orders?.order2?.poNumber ? ' · PO ' + escapeHtml(obState.orders.order2.poNumber) : ''}</span>
+      <span class="snap-order-badge badge-orange">USF ${escapeHtml(wedLbl)} ${escapeHtml(obState.orders?.order1?.shipDate || '—')}${obState.orders?.order1?.poNumber ? ' · PO ' + escapeHtml(obState.orders.order1.poNumber) : ''}</span>
+      <span class="snap-order-badge badge-green">USF ${escapeHtml(thuLbl)} ${escapeHtml(obState.orders?.order2?.shipDate || '—')}${obState.orders?.order2?.poNumber ? ' · PO ' + escapeHtml(obState.orders.order2.poNumber) : ''}</span>
       <span class="snap-order-badge badge-blue">${escapeHtml(pfgLabel)}${pfgDay ? ' ' + escapeHtml(pfgDay) : ''} ${escapeHtml(pfgDate)}</span>
     </div>
   `;

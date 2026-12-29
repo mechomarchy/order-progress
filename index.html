@@ -28,7 +28,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body>
   <!-- Omarchy Top Bar: View Mode Switcher | Global All/Open | Multi-Week Tabs | Snapshots | Flexoki Light/Dark | Sync & Lock -->
@@ -111,20 +111,10 @@
     <!-- LEFT WINDOW PANE: ORDER BOARD -->
     <section class="workspace-pane is-focused-pane" id="orderPane" aria-label="Order Board">
       <div class="pane-topbar">
-        <div class="pane-title-tag" title="Order Board window">
-          <span class="pane-indicator indicator-blue" aria-hidden="true"></span>
-          <span class="pane-path">order-board</span>
-        </div>
-
-        <button type="button" class="ctrl-btn sort-po-btn" id="obSortPoBtn" title="Restore your saved default sort order in all categories (active items on top, inactive below)">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
-          <span>Default Sort</span>
-        </button>
-
         <div class="order-chips" aria-label="Weekly orders">
-          <!-- Order 1 (Orange — defaults to WED, editable day of week) -->
-          <div class="order-chip chip-orange" id="obOrderChip1" data-ob-order-filter="order1" title="Click dot or chip border to highlight Order 1">
-            <button type="button" class="chip-filter-dot dot-orange" data-ob-filter-btn="order1" title="Highlight this order" aria-label="Highlight Order 1"></button>
+          <!-- Order 1 (Orange — US Foods, defaults to WED, editable day of week) -->
+          <div class="order-chip chip-orange" id="obOrderChip1" data-ob-order-filter="order1" title="Click USF or chip border to highlight US Foods Order 1">
+            <button type="button" class="chip-label-btn ink-orange" data-ob-filter-btn="order1" title="Highlight US Foods Order 1" aria-label="Highlight US Foods Order 1">USF</button>
             <input type="text" class="chip-input chip-day ink-orange" id="obOrder1Day" aria-label="Order 1 Day of Week" value="WED" placeholder="WED" maxlength="8" autocomplete="off" spellcheck="false" title="Day of week (click to edit for holiday shifts, e.g. TUES)" />
             <input type="text" class="chip-input chip-date ink-orange" id="obOrder1Ship" aria-label="Order 1 Ship Date" placeholder="Ship" autocomplete="off" spellcheck="false" />
             <span class="chip-sep" aria-hidden="true">PO</span>
@@ -134,9 +124,9 @@
             </a>
           </div>
 
-          <!-- Order 2 (Green — defaults to THURS, editable day of week) -->
-          <div class="order-chip chip-green" id="obOrderChip2" data-ob-order-filter="order2" title="Click dot or chip border to highlight Order 2">
-            <button type="button" class="chip-filter-dot dot-green" data-ob-filter-btn="order2" title="Highlight this order" aria-label="Highlight Order 2"></button>
+          <!-- Order 2 (Green — US Foods, defaults to THURS, editable day of week) -->
+          <div class="order-chip chip-green" id="obOrderChip2" data-ob-order-filter="order2" title="Click USF or chip border to highlight US Foods Order 2">
+            <button type="button" class="chip-label-btn ink-green" data-ob-filter-btn="order2" title="Highlight US Foods Order 2" aria-label="Highlight US Foods Order 2">USF</button>
             <input type="text" class="chip-input chip-day ink-green" id="obOrder2Day" aria-label="Order 2 Day of Week" value="THURS" placeholder="THURS" maxlength="8" autocomplete="off" spellcheck="false" title="Day of week (click to edit for holiday shifts, e.g. WED or FRI)" />
             <input type="text" class="chip-input chip-date ink-green" id="obOrder2Ship" aria-label="Order 2 Ship Date" placeholder="Ship" autocomplete="off" spellcheck="false" />
             <span class="chip-sep" aria-hidden="true">PO</span>
@@ -159,6 +149,13 @@
             </button>
           </div>
         </div>
+
+        <div class="pane-topbar-actions">
+          <button type="button" class="ctrl-btn sort-po-btn" id="obSortPoBtn" title="Restore your saved default sort order in all categories (active items on top, inactive below)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+            <span>Sort</span>
+          </button>
+        </div>
       </div>
 
       <div class="pane-body">
@@ -172,30 +169,28 @@
     <!-- RIGHT WINDOW PANE: MIXED PALLETS -->
     <section class="workspace-pane" id="mixedPane" aria-label="Mixed Pallets">
       <div class="pane-topbar">
-        <div class="pane-title-tag" title="Mixed Pallets window">
-          <span class="pane-indicator indicator-green" aria-hidden="true"></span>
-          <span class="pane-path">mixed-pallets</span>
-        </div>
-
-        <button type="button" class="ctrl-btn sort-po-btn" id="mpSortPoBtn" title="Restore your saved default sort order on Mixed Pallets (Ordered > 0 on left, inactive on right)">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
-          <span>Default Sort</span>
-        </button>
-
-        <button type="button" class="ctrl-btn edit-sort-btn" id="mpEditDefaultSortBtn" title="Open popup to reorganize the permanent default sort order for Mixed Pallets">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></svg>
-          <span>Edit Sort</span>
-        </button>
-
-        <button type="button" class="ctrl-btn inactive-toggle-pill" id="mpToggleInactiveBtn" aria-pressed="false" title="Show or hide inactive (unordered) items on Mixed Pallets">
-          <span id="mpToggleInactiveLabel">Inactive</span>
-        </button>
-
         <div class="order-chip chip-green mp-order-chip" aria-label="Mixed Pallets shipment information">
+          <span class="chip-label-static ink-green">MIXED</span>
           <span class="chip-sep" aria-hidden="true">SHIP</span>
           <input type="text" class="chip-input chip-date ink-green" id="mpShipDateInput" aria-label="Mixed Pallets Ship Date" placeholder="Date" autocomplete="off" spellcheck="false" />
           <span class="chip-sep" aria-hidden="true">ORD #</span>
           <input type="text" class="chip-input chip-order ink-green" id="mpOrderNumInput" aria-label="Mixed Pallets Order Number" placeholder="Order #" autocomplete="off" spellcheck="false" />
+        </div>
+
+        <div class="pane-topbar-actions">
+          <button type="button" class="ctrl-btn inactive-toggle-pill" id="mpToggleInactiveBtn" aria-pressed="false" title="Show or hide inactive (unordered) items on Mixed Pallets">
+            <span id="mpToggleInactiveLabel">Inactive</span>
+          </button>
+
+          <button type="button" class="ctrl-btn sort-po-btn" id="mpSortPoBtn" title="Restore your saved default sort order on Mixed Pallets (Ordered > 0 on left, inactive on right)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+            <span>Sort</span>
+          </button>
+
+          <button type="button" class="ctrl-btn edit-sort-btn" id="mpEditDefaultSortBtn" title="Open popup to reorganize the permanent default sort order for Mixed Pallets">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></svg>
+            <span>Edit Sort</span>
+          </button>
         </div>
       </div>
 
@@ -264,6 +259,6 @@
   <!-- Subtle Toast Notification -->
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=6"></script>
+  <script type="module" src="./app.js?v=7"></script>
 </body>
 </html>
