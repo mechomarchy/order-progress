@@ -34,26 +34,33 @@ import {
   saveUpcomingWeeksStore,
   syncSharedPhysicalBackToCurrent,
   syncUpcomingWeeksInventory,
-} from './data.js?v=11';
+} from './data.js?v=12';
 import {
   isMpItemActive,
   sortItemsByMasterOrder,
   sortMixedPalletsByPo,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=11';
+} from './po-sort.js?v=12';
 import {
   DEFAULT_BOARD_ID,
   DEFAULT_FIREBASE_URL,
   UnifiedSyncManager,
-} from './sync.js?v=11';
+} from './sync.js?v=12';
 import {
-  createDragSvg,
   createOrderBoardController,
   itemHasOrderSpec,
-} from './order-board-ui.js?v=11';
-import { createMixedPalletsController } from './mixed-pallets-ui.js?v=11';
-import { createSnapshotViewerController } from './snapshots-ui.js?v=11';
-import { createWorkOrdersController } from './work-orders-ui.js?v=11';
+} from './order-board-ui.js?v=12';
+import { createMixedPalletsController } from './mixed-pallets-ui.js?v=12';
+import { createSnapshotViewerController } from './snapshots-ui.js?v=12';
+import { createWorkOrdersController } from './work-orders-ui.js?v=12';
+import {
+  THEME_ICON_DARK,
+  THEME_ICON_LIGHT,
+  cloneJson,
+  createDragSvg,
+  escapeAttr,
+  escapeHtml,
+} from './utils.js?v=12';
 
 // ---------- Local Per-Device Preference Keys (Never synced across devices) ----------
 const THEME_KEY = 'order-pallets:theme:v1';
@@ -177,22 +184,6 @@ const sortOrgModalEl = document.getElementById('sortOrgModal');
 const toastEl = document.getElementById('toast');
 
 // ---------- Helpers ----------
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function escapeAttr(str) {
-  return escapeHtml(str).replace(/'/g, '&#39;');
-}
-
-function cloneJson(obj) {
-  return JSON.parse(JSON.stringify(obj));
-}
-
 function getEffectivePin() {
   return (obState.editPin || mpState.editPin || DEFAULT_EDIT_PIN).trim() || DEFAULT_EDIT_PIN;
 }
@@ -237,9 +228,7 @@ function applyTheme(theme) {
     themeLabelEl.textContent = isDark ? 'Flexoki Dark' : 'Flexoki Light';
   }
   if (themeIconEl) {
-    themeIconEl.innerHTML = isDark
-      ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
-      : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>';
+    themeIconEl.innerHTML = isDark ? THEME_ICON_DARK : THEME_ICON_LIGHT;
   }
 }
 
@@ -1090,10 +1079,27 @@ function refreshPrevWeekLookup() {
   activePrevWeekLookup = buildPrevWeekIncompleteLookup(prevOb, prevMp);
 }
 
+let lastWeeksUiSig = '';
+
 function renderWeeksUI() {
   const viewedWeek = getViewedWeekEntry();
   const weeks = upcomingWeeksStore.weeks || [];
   const showRail = isEditUnlocked || weeks.length > 0;
+
+  const curDatesSig = formatWeekTabSummary(obState, mpState);
+  const weeksSigParts = weeks.map(
+    (w, i) => `${w.id}:${w.label || i}:${formatWeekTabSummary(w.orderBoard, w.mixedPallets)}`
+  );
+  let openSig = '';
+  if (viewedWeek) {
+    const wIdx = weeks.findIndex((w) => w.id === viewedWeek.id);
+    const pOb = wIdx > 0 ? weeks[wIdx - 1].orderBoard : obState;
+    const pMp = wIdx > 0 ? weeks[wIdx - 1].mixedPallets : mpState;
+    openSig = String(listOpenItemsSummary(pOb, pMp).totalOpen);
+  }
+  const nextSig = `${showRail}|${isEditUnlocked}|${viewedWeek?.id || 'current'}|${curDatesSig}|${weeksSigParts.join(',')}|${openSig}`;
+  if (nextSig === lastWeeksUiSig) return;
+  lastWeeksUiSig = nextSig;
 
   if (weekBarSepEl) weekBarSepEl.hidden = !showRail;
   if (weekTabsRailEl) {
@@ -1105,9 +1111,8 @@ function renderWeeksUI() {
       const curBtn = document.createElement('button');
       curBtn.type = 'button';
       curBtn.className = `ctrl-btn week-tab-btn is-current ${!viewedWeek ? 'is-active' : ''}`;
-      curBtn.setAttribute('role', 'tab');
-      curBtn.setAttribute('aria-selected', String(!viewedWeek));
-      const curDates = formatWeekTabSummary(obState, mpState);
+      curBtn.setAttribute('aria-pressed', String(!viewedWeek));
+      const curDates = curDatesSig;
       curBtn.title = 'This Week — active outgoing order across all screens';
       curBtn.innerHTML = `<span>This Week</span>${curDates ? `<span class="week-tab-dates">${escapeHtml(curDates)}</span>` : ''}`;
       curBtn.addEventListener('click', () => switchActiveWeek('current'));
@@ -1119,8 +1124,7 @@ function renderWeeksUI() {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `ctrl-btn week-tab-btn is-upcoming ${isAct ? 'is-active' : ''}`;
-        btn.setAttribute('role', 'tab');
-        btn.setAttribute('aria-selected', String(isAct));
+        btn.setAttribute('aria-pressed', String(isAct));
         const dates = formatWeekTabSummary(w.orderBoard, w.mixedPallets);
         const baseName = w.label || (idx === 0 ? 'Next Week' : `Week +${idx + 1}`);
         btn.title = `${baseName}${dates ? ' (' + dates + ')' : ''} — On Hand & Freezer carry over live from This Week`;
@@ -1314,18 +1318,45 @@ function mutateMp(fn, toastMessage = null, customAction = null) {
   if (toastMessage) showToast(toastMessage, true, customAction);
 }
 
-function persistMpSilent() {
+let mpSilentSaveTimer = null;
+
+function flushMpSilentSave(pushDelayMs = 150) {
+  if (mpSilentSaveTimer) {
+    clearTimeout(mpSilentSaveTimer);
+    mpSilentSaveTimer = null;
+  }
   const viewed = getViewedWeekEntry();
   if (viewed) {
     syncViewedWeekBackAndForward(viewed);
   } else {
     saveMpState(mpState);
-    if (syncManager) syncManager.schedulePushMp();
+    if (syncManager) syncManager.schedulePushMp(pushDelayMs);
     propagateInventoryToUpcomingWeeks();
   }
   refreshPrevWeekLookup();
   renderWeeksUI();
 }
+
+function persistMpSilent({ immediate = true } = {}) {
+  if (immediate) {
+    flushMpSilentSave(150);
+    return;
+  }
+  if (mpSilentSaveTimer) clearTimeout(mpSilentSaveTimer);
+  mpSilentSaveTimer = setTimeout(() => {
+    mpSilentSaveTimer = null;
+    flushMpSilentSave(260);
+  }, 220);
+}
+
+window.addEventListener('pagehide', () => {
+  if (mpSilentSaveTimer) flushMpSilentSave(0);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && mpSilentSaveTimer) {
+    flushMpSilentSave(0);
+  }
+});
 
 function discardEmptyNewObItem(catId, itemId) {
   const targetOb = getViewedObState();
@@ -1601,6 +1632,9 @@ const controllerCtx = {
   discardEmptyNewObItem,
   captureSnapshot: (note, silent) => captureManualSnapshot(note, silent),
   captureManualSnapshot: () => captureManualSnapshot('', false),
+  refreshSnapshotsFromCloud: () => {
+    if (syncManager) syncManager.pullSnapshotsNow();
+  },
   updateSnapshotNote,
   deleteSnapshot,
   openSortOrganizerModal,
@@ -1706,12 +1740,12 @@ function openLockPopover(anchorEl, onUnlockedCallback = null) {
         <button type="button" class="pop-close" data-close aria-label="Close">&times;</button>
       </div>
 
-      <div class="pop-section">
+      <form id="unlockPinForm" class="pop-section" autocomplete="off">
         <label class="pop-label" for="unlockPinInput">Enter Edit PIN</label>
-        <input id="unlockPinInput" type="password" inputmode="numeric" class="pop-input center" placeholder="PIN" autocomplete="off" />
+        <input id="unlockPinInput" name="editPin" type="password" inputmode="numeric" class="pop-input center" placeholder="PIN" autocomplete="off" />
         <div class="inline-hint" id="pinErrorMsg" style="color:var(--danger); display:none; margin-top:6px;">Incorrect PIN</div>
         <div class="inline-hint" style="margin-top:6px;">Unlocks both Order Board &amp; Mixed Pallets on this device.</div>
-      </div>
+      </form>
 
       <div class="pop-footer">
         <button type="button" class="btn-secondary" data-close>Cancel</button>
@@ -1723,6 +1757,7 @@ function openLockPopover(anchorEl, onUnlockedCallback = null) {
       c.addEventListener('click', closePopover);
     }
 
+    const form = popoverEl.querySelector('#unlockPinForm');
     const input = popoverEl.querySelector('#unlockPinInput');
     const errEl = popoverEl.querySelector('#pinErrorMsg');
 
@@ -1739,6 +1774,10 @@ function openLockPopover(anchorEl, onUnlockedCallback = null) {
       }
     };
 
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      tryUnlock();
+    });
     popoverEl.querySelector('[data-unlock-submit]').addEventListener('click', tryUnlock);
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -1823,47 +1862,149 @@ function openLockPopover(anchorEl, onUnlockedCallback = null) {
 
 lockPillBtn.addEventListener('click', () => openLockPopover(lockPillBtn));
 
-// ---------- Remote Sync Buffering & Popover ----------
-function canApplyRemoteNow() {
-  if (obController.isBusy() || mpController.isBusy() || isSortOrgDragging) return false;
-  if (!popoverEl.hidden || isSortOrganizerOpen()) return false;
-  if (document.activeElement && document.activeElement.tagName === 'INPUT') return false;
+// ---------- Remote Sync Buffering (Per-Pane & Idle-Cursor Safe) ----------
+const ACTIVE_TYPING_GRACE_MS = 2200;
+let lastLocalInputAt = 0;
+let idleRemoteApplyTimer = null;
+
+function scheduleIdleRemoteApply() {
+  if (idleRemoteApplyTimer) clearTimeout(idleRemoteApplyTimer);
+  idleRemoteApplyTimer = setTimeout(() => {
+    idleRemoteApplyTimer = null;
+    applyPendingRemoteIfSafe();
+  }, ACTIVE_TYPING_GRACE_MS + 120);
+}
+
+document.addEventListener(
+  'input',
+  () => {
+    lastLocalInputAt = Date.now();
+    if (pendingRemoteOb || pendingRemoteMp || pendingRemoteWeeks) {
+      scheduleIdleRemoteApply();
+    }
+  },
+  true
+);
+
+function isOverlayBlockingSync() {
+  return Boolean(
+    isSortOrgDragging ||
+      !popoverEl.hidden ||
+      isSortOrganizerOpen() ||
+      (woController && woController.isBusy())
+  );
+}
+
+function isActivelyTypingInPane(paneEl) {
+  const active = document.activeElement;
+  if (!active || active.tagName !== 'INPUT' || active.readOnly) return false;
+  if (paneEl && !paneEl.contains(active)) return false;
+  return Date.now() - lastLocalInputAt < ACTIVE_TYPING_GRACE_MS;
+}
+
+function canApplyRemoteObNow() {
+  if (isOverlayBlockingSync() || obController.isBusy()) return false;
+  if (isActivelyTypingInPane(orderPaneEl)) return false;
   return true;
 }
 
-function applyPendingRemoteIfSafe() {
-  if (!canApplyRemoteNow()) return;
-  let needsRender = false;
+function canApplyRemoteMpNow() {
+  if (isOverlayBlockingSync() || mpController.isBusy() || mpSilentSaveTimer) return false;
+  if (isActivelyTypingInPane(mixedPaneEl)) return false;
+  return true;
+}
 
-  if (pendingRemoteOb) {
+function captureFocusedInputDescriptor(paneEl) {
+  const active = document.activeElement;
+  if (!active || active.tagName !== 'INPUT' || !paneEl || !paneEl.contains(active)) return null;
+  let selStart = null;
+  let selEnd = null;
+  try {
+    selStart = active.selectionStart;
+    selEnd = active.selectionEnd;
+  } catch {}
+  return {
+    id: active.id || '',
+    itemId: active.dataset?.itemId || '',
+    field: active.dataset?.field || '',
+    selStart,
+    selEnd,
+  };
+}
+
+function restoreFocusedInputDescriptor(paneEl, desc) {
+  if (!desc || !paneEl) return;
+  let target = null;
+  if (desc.id) {
+    const byId = document.getElementById(desc.id);
+    if (byId && paneEl.contains(byId)) target = byId;
+  } else if (desc.itemId && desc.field) {
+    target = paneEl.querySelector(
+      `input[data-item-id="${CSS.escape(desc.itemId)}"][data-field="${CSS.escape(desc.field)}"]`
+    );
+  }
+  if (!target || document.activeElement === target) return;
+  target.focus({ preventScroll: true });
+  if (desc.selStart !== null && desc.selEnd !== null) {
+    try {
+      target.setSelectionRange(desc.selStart, desc.selEnd);
+    } catch {}
+  }
+}
+
+function applyRemoteObNow(incoming) {
+  const focusDesc = captureFocusedInputDescriptor(orderPaneEl);
+  obState = normalizeObState(incoming);
+  saveObState(obState);
+  if (initialSyncSettled) {
+    syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
+    saveUpcomingWeeksStore(upcomingWeeksStore);
+  }
+  refreshPrevWeekLookup();
+  renderWeeksUI();
+  obController.render();
+  snapshotViewer.updateTopBadge();
+  restoreFocusedInputDescriptor(orderPaneEl, focusDesc);
+}
+
+function applyRemoteMpNow(incoming) {
+  const focusDesc = captureFocusedInputDescriptor(mixedPaneEl);
+  mpState = normalizeMpState(incoming);
+  saveMpState(mpState);
+  if (initialSyncSettled) {
+    syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
+    saveUpcomingWeeksStore(upcomingWeeksStore);
+  }
+  refreshPrevWeekLookup();
+  renderWeeksUI();
+  mpController.render();
+  snapshotViewer.updateTopBadge();
+  restoreFocusedInputDescriptor(mixedPaneEl, focusDesc);
+}
+
+function applyPendingRemoteIfSafe() {
+  if (pendingRemoteOb && canApplyRemoteObNow()) {
     const incoming = pendingRemoteOb;
     pendingRemoteOb = null;
-    obState = normalizeObState(incoming);
-    saveObState(obState);
-    syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
-    saveUpcomingWeeksStore(upcomingWeeksStore);
-    needsRender = true;
+    applyRemoteObNow(incoming);
   }
-  if (pendingRemoteMp) {
+  if (pendingRemoteMp && canApplyRemoteMpNow()) {
     const incoming = pendingRemoteMp;
     pendingRemoteMp = null;
-    mpState = normalizeMpState(incoming);
-    saveMpState(mpState);
-    syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
-    saveUpcomingWeeksStore(upcomingWeeksStore);
-    needsRender = true;
+    applyRemoteMpNow(incoming);
   }
-  if (pendingRemoteWeeks) {
+  if (pendingRemoteWeeks && canApplyRemoteObNow() && canApplyRemoteMpNow()) {
     const incoming = pendingRemoteWeeks;
     pendingRemoteWeeks = null;
     upcomingWeeksStore = normalizeUpcomingWeeksStore(incoming);
-    syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
+    if (initialSyncSettled) {
+      syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
+    }
     saveUpcomingWeeksStore(upcomingWeeksStore);
-    needsRender = true;
-  }
-
-  if (needsRender) {
     renderAll();
+  }
+  if (pendingRemoteOb || pendingRemoteMp || pendingRemoteWeeks) {
+    scheduleIdleRemoteApply();
   }
 }
 
@@ -2067,7 +2208,7 @@ if ('serviceWorker' in navigator) {
       });
       return;
     }
-    navigator.serviceWorker.register('./sw.js?v=11').catch((err) => {
+    navigator.serviceWorker.register('./sw.js?v=12').catch((err) => {
       console.warn('Service worker registration failed:', err);
     });
   });
@@ -2130,33 +2271,23 @@ syncManager = new UnifiedSyncManager({
   getSnapshotsSharedState: () => (isEditUnlocked ? snapshotStore : null),
   getWeeksSharedState: () => (isEditUnlocked ? upcomingWeeksStore : null),
   onRemoteObState: (remote) => {
-    if (canApplyRemoteNow()) {
-      obState = normalizeObState(remote);
-      saveObState(obState);
-      if (initialSyncSettled) {
-        syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
-        saveUpcomingWeeksStore(upcomingWeeksStore);
-      }
-      renderAll();
+    if (canApplyRemoteObNow()) {
+      applyRemoteObNow(remote);
     } else {
       pendingRemoteOb = remote;
+      scheduleIdleRemoteApply();
     }
   },
   onRemoteMpState: (remote) => {
-    if (canApplyRemoteNow()) {
-      mpState = normalizeMpState(remote);
-      saveMpState(mpState);
-      if (initialSyncSettled) {
-        syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
-        saveUpcomingWeeksStore(upcomingWeeksStore);
-      }
-      renderAll();
+    if (canApplyRemoteMpNow()) {
+      applyRemoteMpNow(remote);
     } else {
       pendingRemoteMp = remote;
+      scheduleIdleRemoteApply();
     }
   },
   onRemoteWeeks: (remote) => {
-    if (canApplyRemoteNow()) {
+    if (canApplyRemoteObNow() && canApplyRemoteMpNow()) {
       upcomingWeeksStore = normalizeUpcomingWeeksStore(remote);
       if (initialSyncSettled) {
         syncUpcomingWeeksInventory(obState, mpState, upcomingWeeksStore);
@@ -2165,6 +2296,7 @@ syncManager = new UnifiedSyncManager({
       renderAll();
     } else {
       pendingRemoteWeeks = remote;
+      scheduleIdleRemoteApply();
     }
   },
   onRemoteSnapshots: (remote) => {

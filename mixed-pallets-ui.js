@@ -11,17 +11,20 @@ import {
   parseOnHandInput,
   parsePalletNumber,
   uid,
-} from './data.js?v=11';
+} from './data.js?v=12';
 import {
   insertMpItemInPoOrder,
   isMpItemActive,
   sortMixedPalletsByPo,
-} from './po-sort.js?v=11';
+} from './po-sort.js?v=12';
 import {
+  cloneJson,
   createCheckSvg,
   createDragSvg,
   createPencilSvg,
-} from './order-board-ui.js?v=11';
+  escapeAttr,
+  escapeHtml,
+} from './utils.js?v=12';
 
 const FIELD_ORDER = ['name', 'ordered', 'onHand', 'pallet'];
 const MP_SHOW_INACTIVE_BASE = 'order-pallets:mp-show-inactive:v1';
@@ -31,28 +34,16 @@ function getMpShowInactiveStorageKey() {
   return ns ? `${MP_SHOW_INACTIVE_BASE}:${ns}` : MP_SHOW_INACTIVE_BASE;
 }
 
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function escapeAttr(str) {
-  return escapeHtml(str).replace(/'/g, '&#39;');
-}
-
-export function isOnHandMet(item) {
+function isOnHandMet(item) {
   return item.ordered !== null && item.ordered > 0 && item.onHand !== null && item.onHand >= item.ordered;
 }
 
-export function getPalletBucket(pallet) {
+function getPalletBucket(pallet) {
   if (!pallet || pallet < 1) return 0;
   return ((pallet - 1) % 7) + 1;
 }
 
-export function matchesMpFilter(item, filter) {
+function matchesMpFilter(item, filter) {
   if (!filter || filter === 'all') return true;
   if (filter === 'open') {
     return item.ordered !== null && item.ordered > 0 && !item.completed;
@@ -466,7 +457,7 @@ export function createMixedPalletsController(ctx) {
     inputEl.addEventListener('focus', () => {
       if (!isUnlocked()) return;
       handledKeyAdvance = false;
-      snapshotBeforeFocus = JSON.parse(JSON.stringify(getState()));
+      snapshotBeforeFocus = cloneJson(getState());
       const curItem = getItemById(itemId);
       valueBeforeFocus = getFieldSignature(curItem);
       initialOrderedPositive = isMpItemActive(curItem);
@@ -517,7 +508,7 @@ export function createMixedPalletsController(ctx) {
       }
 
       syncRowVisuals(rowEl, target);
-      ctx.persistMpSilent();
+      ctx.persistMpSilent({ immediate: false });
     });
 
     inputEl.addEventListener('blur', () => {
@@ -528,12 +519,12 @@ export function createMixedPalletsController(ctx) {
         if (target.name !== trimmed) {
           target.name = trimmed;
           inputEl.value = trimmed;
-          ctx.persistMpSilent();
         }
       } else if (target && field === 'onHand') {
         const formatted = formatOnHandValue(target.onHand, target.onHandPartial);
         if (inputEl.value !== formatted) inputEl.value = formatted;
       }
+      ctx.persistMpSilent({ immediate: true });
       commitUndoIfChanged();
       snapshotBeforeFocus = null;
 
@@ -577,6 +568,7 @@ export function createMixedPalletsController(ctx) {
       if (e.key === 'Enter') {
         e.preventDefault();
         handledKeyAdvance = true;
+        ctx.persistMpSilent({ immediate: true });
         commitUndoIfChanged();
         handleColumnAdvance(itemId, field, e.shiftKey ? -1 : 1, 'enter', {
           hadOrderedBefore: initialOrderedPositive,
@@ -584,6 +576,7 @@ export function createMixedPalletsController(ctx) {
       } else if (e.key === 'Tab') {
         e.preventDefault();
         handledKeyAdvance = true;
+        ctx.persistMpSilent({ immediate: true });
         commitUndoIfChanged();
         handleColumnAdvance(itemId, field, e.shiftKey ? -1 : 1, 'tab', {
           hadOrderedBefore: initialOrderedPositive,
@@ -591,6 +584,7 @@ export function createMixedPalletsController(ctx) {
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         handledKeyAdvance = true;
+        ctx.persistMpSilent({ immediate: true });
         commitUndoIfChanged();
         handleColumnAdvance(itemId, field, 1, 'arrow', {
           hadOrderedBefore: initialOrderedPositive,
@@ -598,6 +592,7 @@ export function createMixedPalletsController(ctx) {
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         handledKeyAdvance = true;
+        ctx.persistMpSilent({ immediate: true });
         commitUndoIfChanged();
         handleColumnAdvance(itemId, field, -1, 'arrow', {
           hadOrderedBefore: initialOrderedPositive,
@@ -610,7 +605,7 @@ export function createMixedPalletsController(ctx) {
           sessionAddedIds.delete(itemId);
           const s = getState();
           s.columns[loc.col] = s.columns[loc.col].filter((i) => i.id !== itemId);
-          ctx.persistMpSilent();
+          ctx.persistMpSilent({ immediate: true });
           render();
           return;
         }
@@ -626,7 +621,7 @@ export function createMixedPalletsController(ctx) {
           ctx.pushUndoSnapshot('mp');
           const s = getState();
           s.columns[loc.col] = s.columns[loc.col].filter((i) => i.id !== itemId);
-          ctx.persistMpSilent();
+          ctx.persistMpSilent({ immediate: true });
           render();
           if (prevEntry && prevEntry.item.id !== itemId) {
             focusCell(prevEntry.item.id, 'name', false);
@@ -677,6 +672,7 @@ export function createMixedPalletsController(ctx) {
 
     const nameInput = document.createElement('input');
     nameInput.type = 'text';
+    nameInput.name = `mp-name-${item.id}`;
     nameInput.className = 'cell-name-input';
     nameInput.dataset.itemId = item.id;
     nameInput.dataset.field = 'name';
@@ -711,6 +707,7 @@ export function createMixedPalletsController(ctx) {
 
     const orderedInput = document.createElement('input');
     orderedInput.type = 'text';
+    orderedInput.name = `mp-ordered-${item.id}`;
     orderedInput.inputMode = 'numeric';
     orderedInput.className = 'cell-num-input is-ordered';
     orderedInput.dataset.itemId = item.id;
@@ -727,6 +724,7 @@ export function createMixedPalletsController(ctx) {
 
     const onHandInput = document.createElement('input');
     onHandInput.type = 'text';
+    onHandInput.name = `mp-onhand-${item.id}`;
     onHandInput.inputMode = 'decimal';
     onHandInput.className = 'cell-num-input is-onhand';
     onHandInput.dataset.itemId = item.id;
@@ -757,13 +755,14 @@ export function createMixedPalletsController(ctx) {
       if (!target) return;
       target.completed = !target.completed;
       syncRowVisuals(row, target);
-      ctx.persistMpSilent();
+      ctx.persistMpSilent({ immediate: true });
     });
     checkCell.appendChild(checkBtn);
     row.appendChild(checkCell);
 
     const palletInput = document.createElement('input');
     palletInput.type = 'text';
+    palletInput.name = `mp-pallet-${item.id}`;
     palletInput.inputMode = 'numeric';
     palletInput.maxLength = 2;
     palletInput.className = 'cell-pallet-input';

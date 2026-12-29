@@ -3351,75 +3351,6 @@ body.is-readonly .cell-num-input.is-empty {
   gap: 10px;
 }
 
-/* Pinned Sort Spot Indicator & Popover Select */
-.pin-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent);
-  opacity: 0.78;
-  margin-left: auto;
-  padding-left: 4px;
-  flex-shrink: 0;
-}
-
-.mp-product-name-wrap .pin-badge {
-  position: absolute;
-  right: 5px;
-  top: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-  z-index: 2;
-}
-
-.mp-product-name-wrap.has-prev-wip .pin-badge {
-  right: 50px;
-}
-
-.mp-product-name-wrap.is-pinned .cell-name-input {
-  padding-right: 22px;
-}
-
-.mp-product-name-wrap.is-pinned.has-prev-wip .cell-name-input {
-  padding-right: 66px;
-}
-
-body.is-readonly .pin-badge {
-  display: none !important;
-}
-
-.pop-select-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.pop-select {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  border: 1px solid var(--border-ctrl);
-  border-radius: var(--radius-ctrl);
-  background: var(--bg-input);
-  color: var(--fg-primary);
-  font-family: var(--font-ui);
-  font-size: 0.78rem;
-  font-weight: 700;
-  padding: 0 8px;
-  cursor: pointer;
-}
-
-.pop-select:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
-.pop-select.is-pinned-select {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-bg);
-}
-
 .toast-action {
   border: 1px solid var(--ink-yellow-border);
   background: var(--ink-yellow-bg);
@@ -3523,40 +3454,6 @@ body.is-readonly .pin-badge {
 .inactive-toggle-pill:disabled {
   opacity: 0.45;
   cursor: default;
-}
-
-.ob-inactive-divider-btn {
-  width: 100%;
-  margin-top: 5px;
-  padding: 5px 9px;
-  border: 1px dashed var(--border-ctrl);
-  border-radius: var(--radius-ctrl);
-  background: transparent;
-  color: var(--fg-muted);
-  font-family: var(--font-mono);
-  font-size: 0.73rem;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  cursor: pointer;
-  user-select: none;
-  transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
-}
-
-.ob-inactive-divider-btn:hover {
-  background: var(--bg-ctrl-hover);
-  color: var(--fg-primary);
-  border-color: var(--fg-secondary);
-}
-
-.ob-inactive-divider-btn.is-expanded {
-  margin-bottom: 4px;
-  background: var(--bg-surface);
-  border-style: solid;
-  border-color: var(--border-card);
-  color: var(--fg-secondary);
 }
 
 .inactive-item-list {
@@ -4524,7 +4421,6 @@ body.is-readonly .pin-badge {
   .edit-sort-btn,
   .cat-inactive-pill,
   .inactive-toggle-pill,
-  .ob-inactive-divider-btn,
   .add-category-btn,
   .tally-micro-controls,
   .row-edit-btn,

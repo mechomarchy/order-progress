@@ -6,23 +6,12 @@
 // - Strictly read-only viewer: NEVER overwrites or populates the live front page
 // ==========================================================================
 
-import { MAX_SNAPSHOTS, getLocalDayKey, summarizeSnapshot } from './data.js?v=11';
-import { renderOrderBoardSnapshotPane } from './order-board-ui.js?v=11';
-import { renderMixedPalletsSnapshotPane } from './mixed-pallets-ui.js?v=11';
+import { MAX_SNAPSHOTS, getLocalDayKey, summarizeSnapshot } from './data.js?v=12';
+import { renderOrderBoardSnapshotPane } from './order-board-ui.js?v=12';
+import { renderMixedPalletsSnapshotPane } from './mixed-pallets-ui.js?v=12';
+import { escapeAttr, escapeHtml } from './utils.js?v=12';
 
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function escapeAttr(str) {
-  return escapeHtml(str).replace(/'/g, '&#39;');
-}
-
-export function formatSnapshotTimestamp(ts) {
+function formatSnapshotTimestamp(ts) {
   try {
     const d = new Date(ts);
     const dayStr = d.toLocaleDateString(undefined, {
@@ -40,7 +29,7 @@ export function formatSnapshotTimestamp(ts) {
   }
 }
 
-export function formatRelativeAge(ts) {
+function formatRelativeAge(ts) {
   const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (diffSec < 45) return 'just now';
   const mins = Math.floor(diffSec / 60);
@@ -111,6 +100,9 @@ export function createSnapshotViewerController(ctx) {
     backdropEl.hidden = false;
     modalEl.hidden = false;
     renderViewer();
+    if (ctx.refreshSnapshotsFromCloud) {
+      ctx.refreshSnapshotsFromCloud();
+    }
   }
 
   function close() {

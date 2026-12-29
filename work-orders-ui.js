@@ -12,6 +12,8 @@
      finished items, and unpulled steps show a muted `Needs Pull ↗` link.
    ========================================================================== */
 
+import { escapeAttr, escapeHtml } from './utils.js?v=12';
+
 const BRIDGE_SOURCE_APP = 'order-progress-app';
 const BRIDGE_SOURCE_EXT = 'wherefour-bridge-ext';
 const WF_DEFAULT_ORIGIN = 'https://authenticgourmet.wherefour.com';
@@ -21,18 +23,6 @@ const MIN_WO_EXT_MINOR = 4;
 const MIN_WO_EXT_PATCH = 1;
 
 let bridgeReqCounter = 0;
-
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function escapeAttr(str) {
-  return escapeHtml(str).replace(/'/g, '&#39;');
-}
 
 function supportsWorkOrdersVersion(verStr) {
   const m = String(verStr || '').match(/^(\d+)\.(\d+)(?:\.(\d+))?/);
@@ -653,6 +643,7 @@ export function createWorkOrdersController(ctx) {
         form.innerHTML = `
           <input
             type="number"
+            name="wo-produced-${escapeAttr(step.step_id)}"
             step="any"
             min="0"
             class="wo-qty-input"

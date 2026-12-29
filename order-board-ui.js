@@ -8,150 +8,22 @@ import {
   normalizeObCategory,
   normalizeObItem,
   uid,
-} from './data.js?v=11';
+} from './data.js?v=12';
 import {
   getDefaultOrderSlotForItem,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=11';
+} from './po-sort.js?v=12';
+import {
+  createCheckSvg,
+  createDragSvg,
+  createPencilSvg,
+  createSortArrowsSvg,
+  createTallySvg,
+  escapeAttr,
+  escapeHtml,
+} from './utils.js?v=12';
 
-// ---------- Shared SVG Builders ----------
-export function createTallySvg(count) {
-  const safeCount = Math.max(0, Math.min(count, 60));
-  const fullGroups = Math.floor(safeCount / 5);
-  const rem = safeCount % 5;
-
-  const groupWidth = 22;
-  const groupGap = 9;
-  const strokeStep = 5.2;
-
-  let totalWidth = 0;
-  if (fullGroups > 0) {
-    totalWidth += fullGroups * groupWidth + (fullGroups - 1) * groupGap;
-  }
-  if (rem > 0) {
-    if (fullGroups > 0) totalWidth += groupGap;
-    totalWidth += (rem - 1) * strokeStep + 4;
-  }
-  totalWidth = Math.max(totalWidth + 4, 10);
-
-  const svgNS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(svgNS, 'svg');
-  svg.setAttribute('class', 'tally-svg');
-  svg.setAttribute('viewBox', `0 0 ${totalWidth} 22`);
-  svg.setAttribute('aria-hidden', 'true');
-
-  let x = 2;
-  for (let g = 0; g < fullGroups; g++) {
-    for (let i = 0; i < 4; i++) {
-      const line = document.createElementNS(svgNS, 'line');
-      const lx = x + i * strokeStep;
-      line.setAttribute('x1', String(lx + 0.6));
-      line.setAttribute('y1', '2.5');
-      line.setAttribute('x2', String(lx));
-      line.setAttribute('y2', '19.5');
-      line.setAttribute('stroke', 'currentColor');
-      line.setAttribute('stroke-width', '2.1');
-      line.setAttribute('stroke-linecap', 'round');
-      svg.appendChild(line);
-    }
-    const slash = document.createElementNS(svgNS, 'line');
-    slash.setAttribute('x1', String(x - 2));
-    slash.setAttribute('y1', '17.5');
-    slash.setAttribute('x2', String(x + 3 * strokeStep + 2.5));
-    slash.setAttribute('y2', '4.2');
-    slash.setAttribute('stroke', 'currentColor');
-    slash.setAttribute('stroke-width', '2.2');
-    slash.setAttribute('stroke-linecap', 'round');
-    svg.appendChild(slash);
-
-    x += groupWidth + groupGap;
-  }
-
-  for (let i = 0; i < rem; i++) {
-    const line = document.createElementNS(svgNS, 'line');
-    const lx = x + i * strokeStep;
-    line.setAttribute('x1', String(lx + 0.5));
-    line.setAttribute('y1', '2.5');
-    line.setAttribute('x2', String(lx));
-    line.setAttribute('y2', '19.5');
-    line.setAttribute('stroke', 'currentColor');
-    line.setAttribute('stroke-width', '2.1');
-    line.setAttribute('stroke-linecap', 'round');
-    svg.appendChild(line);
-  }
-
-  return svg;
-}
-
-export function createCheckSvg() {
-  const svgNS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(svgNS, 'svg');
-  svg.setAttribute('width', '21');
-  svg.setAttribute('height', '21');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('aria-hidden', 'true');
-
-  const path = document.createElementNS(svgNS, 'path');
-  path.setAttribute('d', 'M4.2 13.4L9.4 18.8L20 5');
-  path.setAttribute('stroke', 'currentColor');
-  path.setAttribute('stroke-width', '3.2');
-  path.setAttribute('stroke-linecap', 'round');
-  path.setAttribute('stroke-linejoin', 'round');
-  svg.appendChild(path);
-  return svg;
-}
-
-export function createDragSvg() {
-  const svgNS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(svgNS, 'svg');
-  svg.setAttribute('width', '12');
-  svg.setAttribute('height', '16');
-  svg.setAttribute('viewBox', '0 0 12 16');
-  svg.setAttribute('fill', 'currentColor');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const [cx, cy] of [[3.5, 3.5], [8.5, 3.5], [3.5, 8], [8.5, 8], [3.5, 12.5], [8.5, 12.5]]) {
-    const c = document.createElementNS(svgNS, 'circle');
-    c.setAttribute('cx', String(cx));
-    c.setAttribute('cy', String(cy));
-    c.setAttribute('r', '1.3');
-    svg.appendChild(c);
-  }
-  return svg;
-}
-
-export function createSortArrowsSvg() {
-  const svgNS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(svgNS, 'svg');
-  svg.setAttribute('width', '12');
-  svg.setAttribute('height', '12');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2.3');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.innerHTML = '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>';
-  return svg;
-}
-
-export function createPencilSvg() {
-  const svgNS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(svgNS, 'svg');
-  svg.setAttribute('width', '13');
-  svg.setAttribute('height', '13');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2.2');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.innerHTML = '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>';
-  return svg;
-}
-
-export function getOrderColorClass(orderSlot) {
+function getOrderColorClass(orderSlot) {
   if (orderSlot === 'order1') return 'ink-orange';
   if (orderSlot === 'order2') return 'ink-green';
   if (orderSlot === 'pfg') return 'ink-blue';
@@ -163,7 +35,7 @@ export function itemHasOrderSpec(item) {
   return item.useStandardPallets || (item.useCaseCounts && item.caseCounts.length > 0);
 }
 
-export function isObItemComplete(item) {
+function isObItemComplete(item) {
   if (!itemHasOrderSpec(item)) return false;
   const stdOk = !item.useStandardPallets || item.completedTallies >= item.standardPallets;
   const hasCases = item.useCaseCounts && item.caseCounts.length > 0;
@@ -171,7 +43,7 @@ export function isObItemComplete(item) {
   return stdOk && casesOk;
 }
 
-export function matchesObFilter(item, filter, orderHighlight = null) {
+function matchesObFilter(item, filter, orderHighlight = null) {
   if (filter === 'open') {
     if (!itemHasOrderSpec(item) || isObItemComplete(item)) return false;
   } else if (filter && filter !== 'all') {
@@ -182,18 +54,6 @@ export function matchesObFilter(item, filter, orderHighlight = null) {
     return item.orderSlot === orderHighlight && itemHasOrderSpec(item);
   }
   return true;
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function escapeAttr(str) {
-  return escapeHtml(str).replace(/'/g, '&#39;');
 }
 
 // ==========================================================================
@@ -428,6 +288,7 @@ export function createOrderBoardController(ctx) {
     if (cat.isPfg) {
       const pfgDate = document.createElement('input');
       pfgDate.type = 'text';
+      pfgDate.name = `pfg-ship-${cat.id}`;
       pfgDate.className = 'pfg-date-input';
       pfgDate.value = cat.shipDate || (cat.id === 'pfg' ? state.orders.pfg.shipDate : '');
       pfgDate.placeholder = 'Date';

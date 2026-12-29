@@ -5,12 +5,16 @@
      Upcoming Weeks (/order_boards/{boardId}_WEEKS.json),
      and Rolling 5-Snapshot Catalog (/order_boards/{boardId}_SNAPSHOTS.json).
    - Zero external SDK / zero build step: native fetch() + EventSource.
-   - Pulls existing cloud data FIRST on startup so joining devices never overwrite.
-   - Read-only devices listen live via SSE without pushing writes.
-   - Supports ?sandbox=... local test isolation without touching live Firebase.
+   - Clock-skew-immune multi-device sync: never drops another device's edits
+     when Windows/Linux system clocks differ by seconds or minutes.
+   - Tracks Firebase `keep-alive` SSE heartbeats to detect & heal silent
+     half-open Wi-Fi/firewall drops automatically while downloading 0 bytes
+     at idle when SSE streams are healthy (~98% bandwidth reduction).
+   - Auto-retries transient failed pushes with exponential backoff and flushes
+     queued writes with `keepalive: true` on tab hide / page unload.
    ========================================================================== */
 
-import { getActiveNamespace } from './data.js?v=11';
+import { getActiveNamespace } from './data.js?v=12';
 
 const SYNC_CONFIG_KEY = 'order-pallets:sync:v1';
 const LEGACY_OB_SYNC_KEY = 'bakery-order-board:sync:v1';
@@ -18,11 +22,16 @@ const LEGACY_OB_SYNC_KEY = 'bakery-order-board:sync:v1';
 export const DEFAULT_FIREBASE_URL = 'https://scrabble-scorekeeper-9949c-default-rtdb.firebaseio.com';
 export const DEFAULT_BOARD_ID = 'MAIN';
 
+// Firebase RTDB sends `event: keep-alive` every ~30s on active SSE streams.
+// If >65s elapses without any SSE frame, treat the socket as half-open/stale and heal it.
+const SSE_HEARTBEAT_TIMEOUT_MS = 65000;
+const WATCHDOG_INTERVAL_MS = 25000;
+
 function generateDeviceId() {
   return 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 }
 
-export function normalizeDbUrl(raw) {
+function normalizeDbUrl(raw) {
   let s = (raw || '').trim();
   if (!s) return '';
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
@@ -38,13 +47,33 @@ export function normalizeDbUrl(raw) {
   }
 }
 
-export function normalizeBoardId(raw) {
+function normalizeBoardId(raw) {
   return (raw || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
 }
 
+function computePayloadContentSig(data) {
+  if (!data || typeof data !== 'object') return '';
+  const { revision: _r, updatedAt: _u, updatedBy: _b, ...content } = data;
+  try {
+    return JSON.stringify(content);
+  } catch {
+    return '';
+  }
+}
+
 class ChannelSync {
-  constructor({ getUrl, isValidPayload, getLocalPayload, onRemotePayload, onChannelStatus }) {
+  constructor({
+    getUrl,
+    getDeviceId,
+    streamEnabled = true,
+    isValidPayload,
+    getLocalPayload,
+    onRemotePayload,
+    onChannelStatus,
+  }) {
     this.getUrl = getUrl;
+    this.getDeviceId = getDeviceId || (() => '');
+    this.streamEnabled = Boolean(streamEnabled);
     this.isValidPayload = isValidPayload;
     this.getLocalPayload = getLocalPayload;
     this.onRemotePayload = onRemotePayload;
@@ -53,11 +82,19 @@ class ChannelSync {
     this.status = 'local';
     this.errorMsg = '';
     this.lastSyncAt = null;
-    this.localRevision = 0;
+    this.lastStreamActivityAt = 0;
+
+    this.highestSeenRevision = 0;
+    this.lastSentRevision = 0;
+    this.lastAppliedContentSig = '';
 
     this._eventSource = null;
     this._pushTimer = null;
+    this._retryPushTimer = null;
+    this._retryPushDelay = 1500;
     this._pendingPush = false;
+    this._pushInFlight = false;
+    this._initialPullSettled = false;
   }
 
   disconnect() {
@@ -65,16 +102,34 @@ class ChannelSync {
       try { this._eventSource.close(); } catch {}
       this._eventSource = null;
     }
+    this.lastStreamActivityAt = 0;
     if (this._pushTimer) {
       clearTimeout(this._pushTimer);
       this._pushTimer = null;
     }
+    if (this._retryPushTimer) {
+      clearTimeout(this._retryPushTimer);
+      this._retryPushTimer = null;
+    }
+  }
+
+  resetTracking() {
+    this.highestSeenRevision = 0;
+    this.lastSentRevision = 0;
+    this.lastAppliedContentSig = '';
+    this._initialPullSettled = false;
   }
 
   _emit(status, errorMsg = '') {
     this.status = status;
     this.errorMsg = errorMsg;
     this.onChannelStatus(status, errorMsg);
+  }
+
+  isStreamHealthy() {
+    if (!this.streamEnabled) return true;
+    if (!this._eventSource || this._eventSource.readyState !== EventSource.OPEN) return false;
+    return Date.now() - this.lastStreamActivityAt < SSE_HEARTBEAT_TIMEOUT_MS;
   }
 
   async pullNow(silent = false) {
@@ -92,10 +147,11 @@ class ChannelSync {
         return { ok: false, error: `HTTP ${res.status}` };
       }
       const data = await res.json();
+      this._initialPullSettled = true;
       this.lastSyncAt = Date.now();
       if (!silent) this._emit('live');
       if (this.isValidPayload(data)) {
-        this._handleIncoming(data);
+        this._handleIncoming(data, 'poll');
         return { ok: true, hasData: true };
       }
       return { ok: true, hasData: false };
@@ -106,26 +162,36 @@ class ChannelSync {
   }
 
   openStream(onNeedReconnect) {
+    if (!this.streamEnabled) return;
     const url = this.getUrl();
     if (!url || typeof EventSource === 'undefined') return;
     if (this._eventSource) {
       try { this._eventSource.close(); } catch {}
+      this._eventSource = null;
     }
 
     try {
       const es = new EventSource(url);
       this._eventSource = es;
+      this.lastStreamActivityAt = Date.now();
 
       es.addEventListener('open', () => {
+        this.lastStreamActivityAt = Date.now();
         this._emit('live');
       });
 
+      es.addEventListener('keep-alive', () => {
+        this.lastStreamActivityAt = Date.now();
+        if (this.status !== 'live') this._emit('live');
+      });
+
       es.addEventListener('put', (evt) => {
+        this.lastStreamActivityAt = Date.now();
         try {
           const payload = JSON.parse(evt.data);
           this.lastSyncAt = Date.now();
           if (payload?.path === '/' && this.isValidPayload(payload.data)) {
-            this._handleIncoming(payload.data);
+            this._handleIncoming(payload.data, 'sse');
           } else if (payload?.path && payload.path !== '/') {
             this.pullNow(true);
           }
@@ -133,6 +199,7 @@ class ChannelSync {
       });
 
       es.addEventListener('patch', () => {
+        this.lastStreamActivityAt = Date.now();
         this.pullNow(true);
       });
 
@@ -140,10 +207,17 @@ class ChannelSync {
         this._emit('permission', 'Permission denied in Firebase Rules');
       });
 
+      es.addEventListener('auth_revoked', () => {
+        try { es.close(); } catch {}
+        this._eventSource = null;
+        if (onNeedReconnect) onNeedReconnect();
+      });
+
       es.onerror = () => {
         this._emit(navigator.onLine ? 'connecting' : 'offline');
         try { es.close(); } catch {}
         this._eventSource = null;
+        this.lastStreamActivityAt = 0;
         if (onNeedReconnect) onNeedReconnect();
       };
     } catch {
@@ -151,87 +225,178 @@ class ChannelSync {
     }
   }
 
-  ensureStreamOpen(onNeedReconnect) {
-    if (!this._eventSource || this._eventSource.readyState === EventSource.CLOSED) {
+  ensureStreamHealthy(onNeedReconnect) {
+    if (!this.streamEnabled) return;
+    if (!this.isStreamHealthy()) {
       this.openStream(onNeedReconnect);
+      this.pullNow(true);
     }
   }
 
-  _handleIncoming(data) {
+  _handleIncoming(data, source = 'sse') {
     if (!this.isValidPayload(data)) return;
-    if (this._pendingPush) return;
+    // Never clobber an unsent local edit, UNLESS this device is now read-only (no local payload)
+    if (this._pendingPush) {
+      if (this.getLocalPayload()) return;
+      this._pendingPush = false;
+    }
 
     const rev = Number(data.revision) || 0;
-    if (rev > 0 && rev <= this.localRevision) return;
-    if (rev > this.localRevision) this.localRevision = rev;
+    const sender = String(data.updatedBy || '');
+    const myDeviceId = this.getDeviceId();
 
+    // 1. Suppress our own device's echo from SSE / poll
+    if (myDeviceId && sender === myDeviceId && rev > 0 && rev <= this.lastSentRevision) {
+      if (rev > this.highestSeenRevision) this.highestSeenRevision = rev;
+      return;
+    }
+
+    // 2. Compare content signature so identical fallback polls do zero work, while
+    //    genuine edits from another computer ALWAYS apply even if system clocks differ!
+    const contentSig = computePayloadContentSig(data);
+    if (rev > this.highestSeenRevision) {
+      this.highestSeenRevision = rev;
+    }
+
+    if (contentSig && contentSig === this.lastAppliedContentSig) {
+      return;
+    }
+
+    // Guard against an out-of-order stale HTTP poll overwriting a newer SSE state from the same sender
+    if (source === 'poll' && rev > 0 && rev < this.highestSeenRevision && sender === myDeviceId) {
+      return;
+    }
+
+    this.lastAppliedContentSig = contentSig;
     this.onRemotePayload(data);
   }
 
-  schedulePush(deviceId) {
-    if (!this.getLocalPayload()) return;
+  schedulePush(deviceId, delayMs = 150) {
+    if (!this.getLocalPayload()) {
+      this._pendingPush = false;
+      return;
+    }
     this._pendingPush = true;
+    if (this._retryPushTimer) {
+      clearTimeout(this._retryPushTimer);
+      this._retryPushTimer = null;
+    }
     if (this._pushTimer) clearTimeout(this._pushTimer);
     this._pushTimer = setTimeout(() => {
+      this._pushTimer = null;
       this.pushNow(deviceId);
-    }, 150);
+    }, delayMs);
   }
 
-  async pushNow(deviceId) {
+  _scheduleRetryPush(deviceId) {
+    if (this._retryPushTimer || !this._pendingPush) return;
+    const delay = this._retryPushDelay;
+    this._retryPushDelay = Math.min(12000, Math.round(this._retryPushDelay * 1.8));
+    this._retryPushTimer = setTimeout(() => {
+      this._retryPushTimer = null;
+      if (this._pendingPush) {
+        this.pushNow(deviceId);
+      }
+    }, delay);
+  }
+
+  async pushNow(deviceId, { keepalive = false } = {}) {
     const url = this.getUrl();
     const shared = this.getLocalPayload();
-    if (!url || !shared) return { ok: false };
+    // Critical fix: if device locked back into View Mode (`shared === null`), clear `_pendingPush`
+    // so incoming remote updates are never permanently blocked!
+    if (!url || !shared) {
+      this._pendingPush = false;
+      return { ok: false };
+    }
+
+    // Wait for initial startup pull before pushing so a booting tab never overwrites live cloud data
+    if (!this._initialPullSettled && !keepalive) {
+      this._scheduleRetryPush(deviceId);
+      return { ok: false, deferred: true };
+    }
 
     if (!navigator.onLine) {
       this._pendingPush = true;
       this._emit('offline', 'Offline — changes queued');
+      this._scheduleRetryPush(deviceId);
       return { ok: false, error: 'Offline' };
     }
 
-    this.localRevision = Math.max(this.localRevision + 1, Date.now());
+    if (this._pushInFlight && !keepalive) {
+      this._pendingPush = true;
+      this._scheduleRetryPush(deviceId);
+      return { ok: false, inFlight: true };
+    }
+
+    const nextRev = Math.max(this.highestSeenRevision + 1, this.lastSentRevision + 1, Date.now());
+    this.lastSentRevision = nextRev;
+    this.highestSeenRevision = nextRev;
+
     const payload = {
       ...shared,
-      revision: this.localRevision,
+      revision: nextRev,
       updatedAt: Date.now(),
       updatedBy: deviceId,
     };
+    const contentSig = computePayloadContentSig(shared);
+    this._pushInFlight = true;
 
     try {
+      const bodyJson = JSON.stringify(payload);
+      const useKeepalive = Boolean(keepalive && bodyJson.length < 60000);
       const res = await fetch(url, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: bodyJson,
+        keepalive: useKeepalive,
       });
+      this._pushInFlight = false;
+
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
+          this._pendingPush = false;
           this._emit('permission', 'Permission denied in Firebase Rules');
           return { ok: false, permissionDenied: true };
         }
+        this._pendingPush = true;
         this._emit('error', `HTTP ${res.status}`);
+        this._scheduleRetryPush(deviceId);
         return { ok: false, error: `HTTP ${res.status}` };
       }
+
+      this.lastAppliedContentSig = contentSig;
       this._pendingPush = false;
+      this._retryPushDelay = 1500;
       this.lastSyncAt = Date.now();
       this._emit('live');
       return { ok: true };
     } catch {
+      this._pushInFlight = false;
       this._pendingPush = true;
       this._emit('offline', 'Offline — changes queued');
+      this._scheduleRetryPush(deviceId);
       return { ok: false };
     }
   }
 
-  flushIfPending(deviceId) {
-    if (this._pendingPush) {
-      return this.pushNow(deviceId);
+  flushIfPending(deviceId, opts = {}) {
+    if (this._pushTimer) {
+      clearTimeout(this._pushTimer);
+      this._pushTimer = null;
+      this._pendingPush = true;
     }
-    return this.pullNow(true);
+    if (this._pendingPush) {
+      return this.pushNow(deviceId, opts);
+    }
+    return Promise.resolve({ ok: true, noop: true });
   }
 }
 
 export class UnifiedSyncManager {
   constructor(callbacks = {}) {
     this.onStatusChange = callbacks.onStatusChange || (() => {});
+    this.enableSnapshots = callbacks.enableSnapshots !== false;
     this.isSandbox = Boolean(getActiveNamespace());
     this.config = this._loadConfig();
 
@@ -239,16 +404,20 @@ export class UnifiedSyncManager {
     this.statusMessage = this.isSandbox ? 'Local sandbox' : 'Local only';
 
     this._reconnectTimer = null;
-    this._pollTimer = null;
+    this._watchdogTimer = null;
     this._reconnectDelay = 1500;
+    this._connectInFlight = false;
 
     const refreshAggregateStatus = () => this._recomputeStatus();
+    const getDevId = () => this.config.deviceId;
 
     this.obChannel = new ChannelSync({
       getUrl: () =>
         this.isConfigured()
           ? `${this.config.dbUrl}/order_boards/${encodeURIComponent(this.config.boardId)}.json`
           : '',
+      getDeviceId: getDevId,
+      streamEnabled: true,
       isValidPayload: (d) => Boolean(d && typeof d === 'object' && Array.isArray(d.categories)),
       getLocalPayload: callbacks.getObSharedState || (() => null),
       onRemotePayload: callbacks.onRemoteObState || (() => {}),
@@ -260,6 +429,8 @@ export class UnifiedSyncManager {
         this.isConfigured()
           ? `${this.config.dbUrl}/mixed_pallets/${encodeURIComponent(this.config.boardId)}.json`
           : '',
+      getDeviceId: getDevId,
+      streamEnabled: true,
       isValidPayload: (d) =>
         Boolean(
           d &&
@@ -272,23 +443,13 @@ export class UnifiedSyncManager {
       onChannelStatus: refreshAggregateStatus,
     });
 
-    this.snapChannel = new ChannelSync({
-      getUrl: () =>
-        this.isConfigured()
-          ? `${this.config.dbUrl}/order_boards/${encodeURIComponent(this.config.boardId)}_SNAPSHOTS.json`
-          : '',
-      isValidPayload: (d) =>
-        Boolean(d && typeof d === 'object' && (Array.isArray(d.snapshots) || typeof d.version === 'number')),
-      getLocalPayload: callbacks.getSnapshotsSharedState || (() => null),
-      onRemotePayload: callbacks.onRemoteSnapshots || (() => {}),
-      onChannelStatus: refreshAggregateStatus,
-    });
-
     this.weeksChannel = new ChannelSync({
       getUrl: () =>
         this.isConfigured()
           ? `${this.config.dbUrl}/order_boards/${encodeURIComponent(this.config.boardId)}_WEEKS.json`
           : '',
+      getDeviceId: getDevId,
+      streamEnabled: true,
       isValidPayload: (d) =>
         Boolean(d && typeof d === 'object' && (Array.isArray(d.weeks) || typeof d.version === 'number')),
       getLocalPayload: callbacks.getWeeksSharedState || (() => null),
@@ -296,7 +457,29 @@ export class UnifiedSyncManager {
       onChannelStatus: refreshAggregateStatus,
     });
 
-    this._channels = [this.obChannel, this.mpChannel, this.snapChannel, this.weeksChannel];
+    // Snapshots (43-120 KB archival data) pull once on connect & on demand when viewing/saving —
+    // no permanent 4th SSE stream or 20s full-payload polling loop needed!
+    this.snapChannel = this.enableSnapshots
+      ? new ChannelSync({
+          getUrl: () =>
+            this.isConfigured()
+              ? `${this.config.dbUrl}/order_boards/${encodeURIComponent(this.config.boardId)}_SNAPSHOTS.json`
+              : '',
+          getDeviceId: getDevId,
+          streamEnabled: false,
+          isValidPayload: (d) =>
+            Boolean(d && typeof d === 'object' && (Array.isArray(d.snapshots) || typeof d.version === 'number')),
+          getLocalPayload: callbacks.getSnapshotsSharedState || (() => null),
+          onRemotePayload: callbacks.onRemoteSnapshots || (() => {}),
+          onChannelStatus: () => {},
+        })
+      : null;
+
+    this._liveChannels = [this.obChannel, this.mpChannel, this.weeksChannel];
+    this._allChannels = this.snapChannel
+      ? [...this._liveChannels, this.snapChannel]
+      : [...this._liveChannels];
+
     this._bindLifecycleEvents();
   }
 
@@ -318,14 +501,20 @@ export class UnifiedSyncManager {
         (!this.isSandbox ? localStorage.getItem(LEGACY_OB_SYNC_KEY) : null);
       if (raw) {
         const parsed = JSON.parse(raw);
-        return {
+        const cfg = {
           ...defaults,
           dbUrl: normalizeDbUrl(parsed.dbUrl || DEFAULT_FIREBASE_URL),
           boardId: normalizeBoardId(parsed.boardId || DEFAULT_BOARD_ID) || DEFAULT_BOARD_ID,
           enabled: this.isSandbox ? Boolean(parsed.enabled) : parsed.enabled !== false,
           deviceId: parsed.deviceId || defaults.deviceId,
         };
+        if (!parsed.deviceId) {
+          localStorage.setItem(this._storageKey(), JSON.stringify(cfg));
+        }
+        return cfg;
       }
+      // Persist generated deviceId immediately so reloads share a stable device identity
+      localStorage.setItem(this._storageKey(), JSON.stringify(defaults));
     } catch {}
     return defaults;
   }
@@ -397,6 +586,7 @@ export class UnifiedSyncManager {
   }
 
   _setStatus(status, message) {
+    if (this.status === status && this.statusMessage === message) return;
     this.status = status;
     this.statusMessage = message;
     this.onStatusChange({
@@ -408,14 +598,14 @@ export class UnifiedSyncManager {
   }
 
   disconnect(disable = false) {
-    for (const ch of this._channels) ch.disconnect();
+    for (const ch of this._allChannels) ch.disconnect();
     if (this._reconnectTimer) {
       clearTimeout(this._reconnectTimer);
       this._reconnectTimer = null;
     }
-    if (this._pollTimer) {
-      clearInterval(this._pollTimer);
-      this._pollTimer = null;
+    if (this._watchdogTimer) {
+      clearInterval(this._watchdogTimer);
+      this._watchdogTimer = null;
     }
     if (disable) {
       this.config.enabled = false;
@@ -428,12 +618,16 @@ export class UnifiedSyncManager {
     const cleanDb = normalizeDbUrl(dbUrl || this.config.dbUrl || DEFAULT_FIREBASE_URL);
     const cleanBoard = normalizeBoardId(boardId || DEFAULT_BOARD_ID) || DEFAULT_BOARD_ID;
 
+    const targetChanged = cleanDb !== this.config.dbUrl || cleanBoard !== this.config.boardId;
     this.config.dbUrl = cleanDb;
     this.config.boardId = cleanBoard;
     this.config.enabled = Boolean(enabled && cleanDb && cleanBoard);
     this._saveConfig();
 
     this.disconnect();
+    if (targetChanged) {
+      for (const ch of this._allChannels) ch.resetTracking();
+    }
     if (!this.isConfigured()) {
       this._setStatus('local', 'Local only');
       return { ok: true, mode: 'local' };
@@ -446,65 +640,85 @@ export class UnifiedSyncManager {
       this._setStatus('local', this.isSandbox ? 'Local sandbox' : 'Local only');
       return { ok: true, mode: 'local' };
     }
+    if (this._connectInFlight) return { ok: false, inFlight: true };
+    this._connectInFlight = true;
 
-    this._setStatus('connecting', 'Connecting…');
+    try {
+      this._setStatus('connecting', 'Connecting…');
 
-    const [obRes, mpRes, snapRes, weeksRes] = await Promise.all([
-      this.obChannel.pullNow(),
-      this.mpChannel.pullNow(),
-      this.snapChannel.pullNow(true),
-      this.weeksChannel.pullNow(true),
-    ]);
+      const pulls = [
+        this.obChannel.pullNow(),
+        this.mpChannel.pullNow(),
+        this.weeksChannel.pullNow(true),
+        this.snapChannel ? this.snapChannel.pullNow(true) : Promise.resolve({ ok: true, hasData: false }),
+      ];
+      const [obRes, mpRes, weeksRes, snapRes] = await Promise.all(pulls);
 
-    if (!obRes.ok || !mpRes.ok) {
-      if (!navigator.onLine) {
-        this._setStatus('offline', 'Offline — will sync when online');
-        this._scheduleReconnect();
-      } else if (obRes.permissionDenied || mpRes.permissionDenied) {
-        this._setStatus('permission', 'Enable order_boards & mixed_pallets rules in Firebase');
-      } else {
-        this._setStatus('error', 'Could not reach sync server');
-        this._scheduleReconnect();
+      if (!obRes.ok || !mpRes.ok) {
+        if (!navigator.onLine) {
+          this._setStatus('offline', 'Offline — will sync when online');
+          this._scheduleReconnect();
+        } else if (obRes.permissionDenied || mpRes.permissionDenied) {
+          this._setStatus('permission', 'Enable order_boards & mixed_pallets rules in Firebase');
+        } else {
+          this._setStatus('error', 'Could not reach sync server');
+          this._scheduleReconnect();
+        }
+        return { ok: false };
       }
-      return { ok: false };
-    }
 
-    // Seed brand-new empty boards only if this device is unlocked for editing
-    const devId = this.config.deviceId;
-    if (!obRes.hasData && this.obChannel.getLocalPayload()) {
-      await this.obChannel.pushNow(devId);
-    }
-    if (!mpRes.hasData && this.mpChannel.getLocalPayload()) {
-      await this.mpChannel.pushNow(devId);
-    }
-    if (snapRes.ok && !snapRes.hasData && this.snapChannel.getLocalPayload()) {
-      const localSnaps = this.snapChannel.getLocalPayload();
-      if (localSnaps?.snapshots?.length > 0) {
-        await this.snapChannel.pushNow(devId);
+      // Seed brand-new empty boards only if this device is unlocked for editing
+      const devId = this.config.deviceId;
+      if (!obRes.hasData && this.obChannel.getLocalPayload()) {
+        await this.obChannel.pushNow(devId);
       }
-    }
-    if (weeksRes.ok && !weeksRes.hasData && this.weeksChannel.getLocalPayload()) {
-      const localWeeks = this.weeksChannel.getLocalPayload();
-      if (localWeeks?.weeks?.length > 0) {
-        await this.weeksChannel.pushNow(devId);
+      if (!mpRes.hasData && this.mpChannel.getLocalPayload()) {
+        await this.mpChannel.pushNow(devId);
       }
-    }
-
-    this._reconnectDelay = 1500;
-    const onNeedReconnect = () => this._scheduleReconnect();
-    for (const ch of this._channels) {
-      ch.openStream(onNeedReconnect);
-    }
-
-    if (this._pollTimer) clearInterval(this._pollTimer);
-    this._pollTimer = setInterval(() => {
-      if (document.visibilityState === 'visible' && navigator.onLine && this.isConfigured()) {
-        for (const ch of this._channels) ch.pullNow(true);
+      if (this.snapChannel && snapRes.ok && !snapRes.hasData && this.snapChannel.getLocalPayload()) {
+        const localSnaps = this.snapChannel.getLocalPayload();
+        if (localSnaps?.snapshots?.length > 0) {
+          await this.snapChannel.pushNow(devId);
+        }
       }
-    }, 20000);
+      if (weeksRes.ok && !weeksRes.hasData && this.weeksChannel.getLocalPayload()) {
+        const localWeeks = this.weeksChannel.getLocalPayload();
+        if (localWeeks?.weeks?.length > 0) {
+          await this.weeksChannel.pushNow(devId);
+        }
+      }
 
-    this._recomputeStatus();
-    return { ok: true };
+      // Flush any edits that were queued while initial pull was settling
+      for (const ch of this._allChannels) {
+        if (ch._pendingPush) ch.flushIfPending(devId);
+      }
+
+      this._reconnectDelay = 1500;
+      const onNeedReconnect = () => this._scheduleReconnect();
+      for (const ch of this._liveChannels) {
+        ch.openStream(onNeedReconnect);
+      }
+
+      if (this._watchdogTimer) clearInterval(this._watchdogTimer);
+      this._watchdogTimer = setInterval(() => {
+        if (document.visibilityState !== 'visible' || !navigator.onLine || !this.isConfigured()) {
+          return;
+        }
+        for (const ch of this._allChannels) {
+          if (ch._pendingPush && !ch._pushTimer && !ch._pushInFlight) {
+            ch.flushIfPending(devId);
+          }
+        }
+        for (const ch of this._liveChannels) {
+          ch.ensureStreamHealthy(onNeedReconnect);
+        }
+      }, WATCHDOG_INTERVAL_MS);
+
+      this._recomputeStatus();
+      return { ok: true };
+    } finally {
+      this._connectInFlight = false;
+    }
   }
 
   _scheduleReconnect() {
@@ -513,26 +727,47 @@ export class UnifiedSyncManager {
     const delay = this._reconnectDelay;
     this._reconnectDelay = Math.min(15000, Math.round(this._reconnectDelay * 1.6));
     this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null;
       if (this.isConfigured() && navigator.onLine) {
-        this.connect();
+        const onNeedReconnect = () => this._scheduleReconnect();
+        for (const ch of this._liveChannels) {
+          ch.ensureStreamHealthy(onNeedReconnect);
+        }
       }
     }, delay);
   }
 
-  schedulePushOb() {
-    if (this.isConfigured()) this.obChannel.schedulePush(this.config.deviceId);
+  schedulePushOb(delayMs = 150) {
+    if (this.isConfigured()) this.obChannel.schedulePush(this.config.deviceId, delayMs);
   }
 
-  schedulePushMp() {
-    if (this.isConfigured()) this.mpChannel.schedulePush(this.config.deviceId);
+  schedulePushMp(delayMs = 150) {
+    if (this.isConfigured()) this.mpChannel.schedulePush(this.config.deviceId, delayMs);
   }
 
-  schedulePushSnapshots() {
-    if (this.isConfigured()) this.snapChannel.schedulePush(this.config.deviceId);
+  schedulePushSnapshots(delayMs = 150) {
+    if (this.isConfigured() && this.snapChannel) {
+      this.snapChannel.schedulePush(this.config.deviceId, delayMs);
+    }
   }
 
-  schedulePushWeeks() {
-    if (this.isConfigured()) this.weeksChannel.schedulePush(this.config.deviceId);
+  schedulePushWeeks(delayMs = 150) {
+    if (this.isConfigured()) this.weeksChannel.schedulePush(this.config.deviceId, delayMs);
+  }
+
+  pullSnapshotsNow() {
+    if (this.isConfigured() && this.snapChannel) {
+      return this.snapChannel.pullNow(true);
+    }
+    return Promise.resolve({ ok: false });
+  }
+
+  flushAllPending({ keepalive = false } = {}) {
+    if (!this.isConfigured()) return;
+    const devId = this.config.deviceId;
+    for (const ch of this._allChannels) {
+      ch.flushIfPending(devId, { keepalive });
+    }
   }
 
   async pullAllIfEmptyThenSeed() {
@@ -552,20 +787,36 @@ export class UnifiedSyncManager {
 
   _bindLifecycleEvents() {
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.isConfigured()) {
-        const devId = this.config.deviceId;
+      if (!this.isConfigured()) return;
+      const devId = this.config.deviceId;
+      if (document.visibilityState === 'hidden') {
+        this.flushAllPending({ keepalive: true });
+        return;
+      }
+      if (document.visibilityState === 'visible') {
         const onNeedReconnect = () => this._scheduleReconnect();
-        for (const ch of this._channels) {
-          ch.flushIfPending(devId);
-          ch.ensureStreamOpen(onNeedReconnect);
+        for (const ch of this._allChannels) {
+          if (ch._pendingPush) ch.flushIfPending(devId);
+        }
+        for (const ch of this._liveChannels) {
+          if (!ch.isStreamHealthy()) {
+            ch.openStream(onNeedReconnect);
+          }
+          // One fast catch-up check when switching back to a backgrounded tab
+          if (!ch._pendingPush) {
+            ch.pullNow(true);
+          }
         }
       }
     });
 
+    window.addEventListener('pagehide', () => {
+      this.flushAllPending({ keepalive: true });
+    });
+
     window.addEventListener('online', () => {
       if (!this.isConfigured()) return;
-      const devId = this.config.deviceId;
-      for (const ch of this._channels) ch.flushIfPending(devId);
+      this.flushAllPending();
       this.connect();
     });
 

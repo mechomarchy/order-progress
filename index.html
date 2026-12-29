@@ -28,7 +28,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
 </head>
 <body>
   <!-- Omarchy Top Bar: View Mode Switcher | Global All/Open | Multi-Week Tabs | Snapshots | Flexoki Light/Dark | Sync & Lock -->
@@ -60,7 +60,7 @@
       <span class="bar-sep" id="weekBarSep" aria-hidden="true" hidden></span>
 
       <!-- Multi-Week Workspace Switcher (Current Live Week + Staged Upcoming Weeks) -->
-      <div class="week-tabs-rail" id="weekTabsRail" role="tablist" aria-label="Weekly order workspaces" hidden></div>
+      <div class="week-tabs-rail" id="weekTabsRail" role="group" aria-label="Weekly order workspaces" hidden></div>
     </div>
 
     <div class="bar-group bar-actions">
@@ -114,7 +114,7 @@
         <div class="order-chips" aria-label="Weekly orders">
           <!-- Order 1 (Orange — US Foods, defaults to WED, editable day of week) -->
           <div class="order-chip chip-orange" id="obOrderChip1" data-ob-order-filter="order1" title="Click USF or chip border to highlight US Foods Order 1">
-            <button type="button" class="chip-label-btn ink-orange" data-ob-filter-btn="order1" title="Highlight US Foods Order 1" aria-label="Highlight US Foods Order 1">USF</button>
+            <button type="button" class="chip-label-btn ink-orange" data-ob-filter-btn="order1" title="Highlight US Foods Order 1" aria-label="USF — Highlight US Foods Order 1">USF</button>
             <input type="text" class="chip-input chip-day ink-orange" id="obOrder1Day" aria-label="Order 1 Day of Week" value="WED" placeholder="WED" maxlength="8" autocomplete="off" spellcheck="false" title="Day of week (click to edit for holiday shifts, e.g. TUES)" />
             <input type="text" class="chip-input chip-date ink-orange" id="obOrder1Ship" aria-label="Order 1 Ship Date" placeholder="Ship" autocomplete="off" spellcheck="false" />
             <span class="chip-sep" aria-hidden="true">PO</span>
@@ -126,7 +126,7 @@
 
           <!-- Order 2 (Green — US Foods, defaults to THURS, editable day of week) -->
           <div class="order-chip chip-green" id="obOrderChip2" data-ob-order-filter="order2" title="Click USF or chip border to highlight US Foods Order 2">
-            <button type="button" class="chip-label-btn ink-green" data-ob-filter-btn="order2" title="Highlight US Foods Order 2" aria-label="Highlight US Foods Order 2">USF</button>
+            <button type="button" class="chip-label-btn ink-green" data-ob-filter-btn="order2" title="Highlight US Foods Order 2" aria-label="USF — Highlight US Foods Order 2">USF</button>
             <input type="text" class="chip-input chip-day ink-green" id="obOrder2Day" aria-label="Order 2 Day of Week" value="THURS" placeholder="THURS" maxlength="8" autocomplete="off" spellcheck="false" title="Day of week (click to edit for holiday shifts, e.g. WED or FRI)" />
             <input type="text" class="chip-input chip-date ink-green" id="obOrder2Ship" aria-label="Order 2 Ship Date" placeholder="Ship" autocomplete="off" spellcheck="false" />
             <span class="chip-sep" aria-hidden="true">PO</span>
@@ -288,6 +288,6 @@
   <!-- Subtle Toast Notification -->
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="./app.js?v=11"></script>
+  <script type="module" src="./app.js?v=12"></script>
 </body>
 </html>

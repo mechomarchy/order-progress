@@ -9,7 +9,8 @@ import {
   isMpRowBlank,
   sortMixedPalletsByPo,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=11';
+} from './po-sort.js?v=12';
+import { cloneJson } from './utils.js?v=12';
 
 export const DEFAULT_EDIT_PIN = '5313';
 export const TARGET_LEFT_ROWS = 11;
@@ -47,7 +48,7 @@ export function uid(prefix = 'id') {
 // 1. ORDER BOARD STATE & NORMALIZATION
 // ==========================================================================
 
-export const DEFAULT_CATEGORIES = [
+const DEFAULT_CATEGORIES = [
   { id: 'breads', title: 'Breads', column: 'left', isPfg: false, shipDate: '' },
   { id: 'cakes', title: 'Cakes', column: 'left', isPfg: false, shipDate: '' },
   { id: 'pfg', title: 'PFG', column: 'left', isPfg: true, shipDate: '12-8' },
@@ -65,7 +66,13 @@ export function normalizeObCategory(raw) {
   };
 }
 
-export function createDefaultObState() {
+const DEFAULT_OB_ORDERS = {
+  order1: { label: 'Order 1', dayLabel: 'WED', shipDate: '12/9', poNumber: '5313', color: 'orange' },
+  order2: { label: 'Order 2', dayLabel: 'THURS', shipDate: '12/10', poNumber: '4093', color: 'green' },
+  pfg: { label: 'PFG', dayLabel: 'TUES', shipDate: '12-8', poNumber: '', color: 'blue' },
+};
+
+function createDefaultObState() {
   return {
     version: 2,
     editPin: DEFAULT_EDIT_PIN,
@@ -265,15 +272,17 @@ function ensureDefaultSortRanks(items, category = null) {
 }
 
 export function normalizeObState(parsed) {
-  const base = createDefaultObState();
-  for (const cat of base.categories) {
-    ensureDefaultSortRanks(base.items[cat.id], cat);
+  if (!parsed || typeof parsed !== 'object') {
+    const base = createDefaultObState();
+    for (const cat of base.categories) {
+      ensureDefaultSortRanks(base.items[cat.id], cat);
+    }
+    return base;
   }
-  if (!parsed || typeof parsed !== 'object') return base;
 
   const orders = {
     order1: {
-      ...base.orders.order1,
+      ...DEFAULT_OB_ORDERS.order1,
       ...(parsed.orders?.order1 || {}),
       dayLabel:
         typeof parsed.orders?.order1?.dayLabel === 'string' && parsed.orders.order1.dayLabel.trim()
@@ -281,7 +290,7 @@ export function normalizeObState(parsed) {
           : 'WED',
     },
     order2: {
-      ...base.orders.order2,
+      ...DEFAULT_OB_ORDERS.order2,
       ...(parsed.orders?.order2 || {}),
       dayLabel:
         typeof parsed.orders?.order2?.dayLabel === 'string' && parsed.orders.order2.dayLabel.trim()
@@ -289,7 +298,7 @@ export function normalizeObState(parsed) {
           : 'THURS',
     },
     pfg: {
-      ...base.orders.pfg,
+      ...DEFAULT_OB_ORDERS.pfg,
       ...(parsed.orders?.pfg || {}),
       dayLabel:
         typeof parsed.orders?.pfg?.dayLabel === 'string' && parsed.orders.pfg.dayLabel.trim()
@@ -298,21 +307,26 @@ export function normalizeObState(parsed) {
     },
   };
 
-  const categories =
-    Array.isArray(parsed.categories) && parsed.categories.length > 0
-      ? parsed.categories.filter(Boolean).map((c) => normalizeObCategory(c))
-      : base.categories.map((c) =>
-          c.id === 'pfg' ? { ...c, shipDate: orders.pfg.shipDate || c.shipDate } : { ...c }
-        );
+  const hasCustomCategories = Array.isArray(parsed.categories) && parsed.categories.length > 0;
+  const categories = hasCustomCategories
+    ? parsed.categories.filter(Boolean).map((c) => normalizeObCategory(c))
+    : DEFAULT_CATEGORIES.map((c) =>
+        c.id === 'pfg' ? { ...c, shipDate: orders.pfg.shipDate || c.shipDate } : { ...c }
+      );
 
+  let lazySeed = null;
   const items = {};
   for (const cat of categories) {
     const rawList = parsed.items?.[cat.id];
-    const list = Array.isArray(rawList)
-      ? rawList.filter(Boolean)
-      : rawList === undefined && !Array.isArray(parsed.categories)
-        ? base.items[cat.id] || []
-        : [];
+    let list;
+    if (Array.isArray(rawList)) {
+      list = rawList.filter(Boolean);
+    } else if (rawList === undefined && !Array.isArray(parsed.categories)) {
+      if (!lazySeed) lazySeed = createDefaultObState();
+      list = lazySeed.items[cat.id] || [];
+    } else {
+      list = [];
+    }
     items[cat.id] = list.map((item) => normalizeObItem(item, cat.id, cat.isPfg));
     ensureDefaultSortRanks(items[cat.id], cat);
   }
@@ -348,7 +362,7 @@ export function saveObState(state) {
 // 2. MIXED PALLETS STATE & NORMALIZATION
 // ==========================================================================
 
-export function createDefaultMpState() {
+function createDefaultMpState() {
   return {
     version: 3,
     editPin: DEFAULT_EDIT_PIN,
@@ -458,22 +472,26 @@ export function normalizeMpItem(raw) {
 }
 
 export function normalizeMpState(parsed) {
-  const base = createDefaultMpState();
-  ensureDefaultSortRanks([...base.columns.left, ...base.columns.right], null);
-  if (!parsed || typeof parsed !== 'object') return base;
+  if (!parsed || typeof parsed !== 'object') {
+    const base = createDefaultMpState();
+    ensureDefaultSortRanks([...base.columns.left, ...base.columns.right], null);
+    return base;
+  }
 
   const hasSavedShape =
     typeof parsed.version === 'number' || (parsed.columns && typeof parsed.columns === 'object');
+  const seed = hasSavedShape ? null : createDefaultMpState();
+
   const leftRaw = hasSavedShape
     ? Array.isArray(parsed.columns?.left)
       ? parsed.columns.left.filter(Boolean)
       : []
-    : base.columns.left;
+    : seed.columns.left;
   const rightRaw = hasSavedShape
     ? Array.isArray(parsed.columns?.right)
       ? parsed.columns.right.filter(Boolean)
       : []
-    : base.columns.right;
+    : seed.columns.right;
 
   const editPin =
     typeof parsed.editPin === 'string' && parsed.editPin.trim()
@@ -487,8 +505,8 @@ export function normalizeMpState(parsed) {
   return {
     version: 3,
     editPin,
-    shipDate: typeof parsed.shipDate === 'string' ? parsed.shipDate : base.shipDate,
-    orderNumber: typeof parsed.orderNumber === 'string' ? parsed.orderNumber : base.orderNumber,
+    shipDate: typeof parsed.shipDate === 'string' ? parsed.shipDate : '12/10/26',
+    orderNumber: typeof parsed.orderNumber === 'string' ? parsed.orderNumber : '3214093F',
     columns: { left, right },
   };
 }
@@ -528,7 +546,7 @@ export function countDistinctMixedPallets(mpState) {
 // 3. MULTI-WEEK STAGING STORE (NEXT WEEK / MULTIPLE WEEKS AHEAD)
 // ==========================================================================
 
-export function advanceShipDateOneWeek(raw) {
+function advanceShipDateOneWeek(raw) {
   const s = String(raw || '').trim();
   if (!s) return '';
   const m = s.match(/^(\d{1,2})([/.-])(\d{1,2})(?:\2(\d{2,4}))?$/);
@@ -576,7 +594,7 @@ export function formatWeekTabSummary(obState, mpState, fallback = '') {
   return fallback;
 }
 
-export function computeProjectedMpLeftover(prevItem) {
+function computeProjectedMpLeftover(prevItem) {
   if (!prevItem) return { onHand: null, onHandPartial: false };
   if (prevItem.onHand === null && !prevItem.onHandPartial) {
     return { onHand: null, onHandPartial: false };
@@ -634,7 +652,7 @@ export function createUpcomingWeekEntry(templateObState, templateMpState, { labe
           it.orderSlot === 'pfg' &&
           (it.useStandardPallets || (it.useCaseCounts && it.caseCounts?.length > 0));
         if (keepOpenPfgItem) {
-          return { ...JSON.parse(JSON.stringify(it)) };
+          return cloneJson(it);
         }
         return {
           id: it.id,
@@ -1185,7 +1203,7 @@ export function syncUpcomingWeeksInventory(currentOb, currentMp, store) {
   return changed;
 }
 
-export function normalizeUpcomingWeekEntry(raw) {
+function normalizeUpcomingWeekEntry(raw) {
   if (!raw || typeof raw !== 'object') return null;
   return {
     id: String(raw.id || uid('week')),
@@ -1337,7 +1355,7 @@ export function listOpenItemsSummary(obState, mpState) {
   return { obOpen, mpOpen, totalOpen: obOpen.length + mpOpen.length };
 }
 
-export function normalizeSnapshotEntry(raw) {
+function normalizeSnapshotEntry(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const createdAt = Number(raw.createdAt) || Date.now();
   const orderBoard = normalizeObState(raw.orderBoard);
@@ -1398,8 +1416,8 @@ export function createSnapshotEntry(obState, mpState, { note = '', kind = 'manua
     kind: cleanKind,
     autoDay: cleanKind === 'auto' ? autoDay || getLocalDayKey(now) : '',
     note: String(note || '').trim().slice(0, 80),
-    orderBoard: JSON.parse(JSON.stringify(normalizeObState(obState))),
-    mixedPallets: JSON.parse(JSON.stringify(normalizeMpState(mpState))),
+    orderBoard: cloneJson(normalizeObState(obState)),
+    mixedPallets: cloneJson(normalizeMpState(mpState)),
   };
 }
 

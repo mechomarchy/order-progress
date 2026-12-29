@@ -47,7 +47,7 @@ const WED_ITEM_SPECS = [
   },
 ];
 
-export function getWednesdayRank(name, id = '') {
+function getWednesdayRank(name, id = '') {
   const cleanId = String(id || '').trim().toLowerCase();
   const k = cleanKey(name);
   if (cleanId === 'buns-lincslider' || /\bslider\b/.test(k)) return null;
@@ -58,7 +58,7 @@ export function getWednesdayRank(name, id = '') {
   return null;
 }
 
-export function isWednesdayDefaultItem(name, id = '') {
+function isWednesdayDefaultItem(name, id = '') {
   return getWednesdayRank(name, id) !== null;
 }
 
@@ -148,7 +148,7 @@ for (const entry of CANONICAL_USF_PO_ENTRIES) {
 
 export const UNKNOWN_PO_RANK = 9999;
 
-export function getUsfPoRank(name) {
+function getUsfPoRank(name) {
   const k = cleanKey(name);
   if (!k) return UNKNOWN_PO_RANK;
 
@@ -248,14 +248,14 @@ export function getDefaultMasterRank(item, category = null) {
   return getUsfPoRank(item.name);
 }
 
-export function getEffectiveMasterRank(item, category = null) {
+function getEffectiveMasterRank(item, category = null) {
   if (item && typeof item === 'object' && Number.isFinite(item.pinnedRank)) {
     return Number(item.pinnedRank);
   }
   return getDefaultMasterRank(item, category);
 }
 
-export function getEffectiveUsfPoRank(itemOrName) {
+function getEffectiveUsfPoRank(itemOrName) {
   if (itemOrName && typeof itemOrName === 'object') {
     if (Number.isFinite(itemOrName.pinnedRank)) {
       return Number(itemOrName.pinnedRank);
@@ -271,7 +271,7 @@ export function getEffectiveUsfPoRank(itemOrName) {
  * - Inactive (unassigned) items appear below active items (`groupRank = 1`)
  * - Within both groups, items follow the exact same unified master sort order (PO guide or user-saved Default Sort).
  */
-export function getObItemSortTuple(item, category, hasSpec) {
+function getObItemSortTuple(item, category, hasSpec) {
   const active = Boolean(hasSpec && item?.orderSlot);
   return [active ? 0 : 1, getEffectiveMasterRank(item, category)];
 }
@@ -292,7 +292,7 @@ export function sortItemsByMasterOrder(items, category = null) {
     .map((e) => e.item);
 }
 
-export function compareTuples(a, b) {
+function compareTuples(a, b) {
   for (let i = 0; i < Math.min(a.length, b.length); i++) {
     if (a[i] !== b[i]) return a[i] - b[i];
   }
@@ -315,32 +315,6 @@ export function sortObCategoryItemsByPo(items, category, itemHasOrderSpecFn) {
     .map((entry) => entry.item);
 }
 
-/**
- * Smart single-item insertion for Order Board when an item's order assignment changes:
- * Moves ONLY the edited item to its PO position without scrambling any neighbors
- * the user may have manually dragged around.
- */
-export function relocateObItemInPoOrder(items, targetId, category, itemHasOrderSpecFn) {
-  const list = [...(items || [])];
-  const curIdx = list.findIndex((i) => i.id === targetId);
-  if (curIdx === -1) return list;
-
-  const [target] = list.splice(curIdx, 1);
-  const targetTuple = getObItemSortTuple(target, category, itemHasOrderSpecFn(target));
-
-  // If unknown product name, insert at the end of its active/inactive group
-  let insertAt = list.length;
-  for (let i = 0; i < list.length; i++) {
-    const otherTuple = getObItemSortTuple(list[i], category, itemHasOrderSpecFn(list[i]));
-    if (compareTuples(otherTuple, targetTuple) > 0) {
-      insertAt = i;
-      break;
-    }
-  }
-  list.splice(insertAt, 0, target);
-  return list;
-}
-
 export function isMpItemActive(item) {
   return item && item.ordered !== null && item.ordered > 0;
 }
@@ -355,125 +329,6 @@ export function isMpRowBlank(item) {
       !item.completed &&
       item.pallet === null
   );
-}
-
-/**
- * Computes a clean numeric `pinnedRank` for an item at `targetIdx` inside `list`
- * based on its immediate visual neighbors above and below.
- */
-function roundRank(n) {
-  return Math.round(n * 10000) / 10000;
-}
-
-function getAnchorBaseRank(item, isWedContext = false) {
-  if (!item) return UNKNOWN_PO_RANK;
-  if (Number.isFinite(item.pinnedRank)) return Number(item.pinnedRank);
-  if (isWedContext) {
-    const wr = getWednesdayRank(item.name, item.id);
-    if (wr !== null) return wr;
-  }
-  return getUsfPoRank(item.name);
-}
-
-export function computePinnedRankFromVisualIndex(list, targetIdx, { isWedContext = false } = {}) {
-  const items = list || [];
-  if (targetIdx < 0 || targetIdx >= items.length) return 500;
-
-  let prevRank = null;
-  for (let i = targetIdx - 1; i >= 0; i--) {
-    if (isMpRowBlank(items[i])) continue;
-    const r = getAnchorBaseRank(items[i], isWedContext);
-    if (r !== UNKNOWN_PO_RANK) {
-      prevRank = r;
-      break;
-    }
-  }
-
-  let nextRank = null;
-  for (let i = targetIdx + 1; i < items.length; i++) {
-    if (isMpRowBlank(items[i])) continue;
-    const r = getAnchorBaseRank(items[i], isWedContext);
-    if (r !== UNKNOWN_PO_RANK) {
-      nextRank = r;
-      break;
-    }
-  }
-
-  if (prevRank !== null && nextRank !== null) {
-    if (prevRank < nextRank) return roundRank((prevRank + nextRank) / 2);
-    return roundRank(prevRank + 0.5);
-  }
-  if (prevRank !== null) return roundRank(prevRank + 5);
-  if (nextRank !== null) return roundRank(nextRank - 5);
-  return 500;
-}
-
-/**
- * Returns the master sorted sequence of peer items (excluding `excludeId` and blank rows)
- * for building a "Pin sort spot: After <Product>" selector in popovers.
- */
-export function getMasterSortedPeers(allItems, excludeId = null, { isWedContext = false } = {}) {
-  return (allItems || [])
-    .filter((it) => it && it.id !== excludeId && !isMpRowBlank(it) && String(it.name || '').trim())
-    .map((item, idx) => ({
-      item,
-      idx,
-      rank: getAnchorBaseRank(item, isWedContext),
-    }))
-    .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
-    .map((e) => e.item);
-}
-
-/**
- * Computes a `pinnedRank` placing an item at `'__TOP__'` or immediately after `afterItemId`
- * in the master sorted peer sequence.
- */
-export function computePinnedRankRelativeToPeer(allItems, targetId, anchorSpec, { isWedContext = false } = {}) {
-  if (!anchorSpec || anchorSpec === '__AUTO__') return null;
-  const peers = getMasterSortedPeers(allItems, targetId, { isWedContext });
-  if (peers.length === 0) return 500;
-
-  if (anchorSpec === '__TOP__') {
-    const firstR = getAnchorBaseRank(peers[0], isWedContext);
-    return roundRank((firstR !== UNKNOWN_PO_RANK ? firstR : 10) - 5);
-  }
-
-  const afterIdx = peers.findIndex((p) => p.id === anchorSpec);
-  if (afterIdx === -1) return null;
-
-  const prevR = getAnchorBaseRank(peers[afterIdx], isWedContext);
-  const basePrev = prevR !== UNKNOWN_PO_RANK ? prevR : 620 + afterIdx * 5;
-
-  let nextR = null;
-  for (let i = afterIdx + 1; i < peers.length; i++) {
-    const r = getAnchorBaseRank(peers[i], isWedContext);
-    if (r !== UNKNOWN_PO_RANK) {
-      nextR = r;
-      break;
-    }
-  }
-
-  if (nextR !== null && nextR > basePrev) {
-    return roundRank((basePrev + nextR) / 2);
-  }
-  return roundRank(basePrev + 2.5);
-}
-
-/**
- * Describes where a pinned item currently sits relative to its master peers (e.g. "after Pecan Pie").
- */
-export function describePinnedNeighbor(allItems, item, { isWedContext = false } = {}) {
-  if (!item || !Number.isFinite(item.pinnedRank)) return '';
-  const peers = getMasterSortedPeers(allItems, item.id, { isWedContext });
-  if (peers.length === 0) return 'Pinned';
-  const r = Number(item.pinnedRank);
-  let prevPeer = null;
-  for (const p of peers) {
-    const pr = getAnchorBaseRank(p, isWedContext);
-    if (pr <= r) prevPeer = p;
-    else break;
-  }
-  return prevPeer ? `after ${prevPeer.name}` : `before ${peers[0].name}`;
 }
 
 /**
