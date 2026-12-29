@@ -9,7 +9,7 @@ import {
   isMpRowBlank,
   sortMixedPalletsByPo,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=10';
+} from './po-sort.js?v=11';
 
 export const DEFAULT_EDIT_PIN = '5313';
 export const TARGET_LEFT_ROWS = 11;

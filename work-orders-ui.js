@@ -18,6 +18,7 @@ const WF_DEFAULT_ORIGIN = 'https://authenticgourmet.wherefour.com';
 const PANEL_COLLAPSED_KEY = 'order-pallets:wo-panel-collapsed:v1';
 const MIN_WO_EXT_MAJOR = 2;
 const MIN_WO_EXT_MINOR = 4;
+const MIN_WO_EXT_PATCH = 1;
 
 let bridgeReqCounter = 0;
 
@@ -34,11 +35,14 @@ function escapeAttr(str) {
 }
 
 function supportsWorkOrdersVersion(verStr) {
-  const m = String(verStr || '').match(/^(\d+)\.(\d+)/);
+  const m = String(verStr || '').match(/^(\d+)\.(\d+)(?:\.(\d+))?/);
   if (!m) return false;
   const major = Number(m[1]);
   const minor = Number(m[2]);
-  return major > MIN_WO_EXT_MAJOR || (major === MIN_WO_EXT_MAJOR && minor >= MIN_WO_EXT_MINOR);
+  const patch = Number(m[3] || 0);
+  if (major !== MIN_WO_EXT_MAJOR) return major > MIN_WO_EXT_MAJOR;
+  if (minor !== MIN_WO_EXT_MINOR) return minor > MIN_WO_EXT_MINOR;
+  return patch >= MIN_WO_EXT_PATCH;
 }
 
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -367,7 +371,7 @@ function createSandboxMockTransport() {
   return {
     isMock: true,
     connected: true,
-    extensionVersion: '2.4.0',
+    extensionVersion: '2.4.1',
     ping() {},
     async pullWorkOrders() {
       await new Promise((r) => setTimeout(r, 40));
@@ -552,7 +556,7 @@ export function createWorkOrdersController(ctx) {
       } else if (!supportsWorkOrdersVersion(bridge.extensionVersion)) {
         bridgeStatusEl.classList.add('is-warn');
         bridgeStatusEl.textContent = `Reload Ext (v${bridge.extensionVersion})`;
-        bridgeStatusEl.title = 'Open chrome://extensions and click Reload on Wherefour Bridge to activate v2.4+';
+        bridgeStatusEl.title = 'Open chrome://extensions and click Reload on Wherefour Bridge to activate v2.4.1+';
       } else if (lastError.includes('NOT_LOGGED_IN')) {
         bridgeStatusEl.classList.add('is-warn');
         bridgeStatusEl.textContent = 'Sign In';
@@ -963,7 +967,7 @@ export function createWorkOrdersController(ctx) {
       const box = document.createElement('div');
       box.className = 'wo-state-banner is-warn';
       box.innerHTML = `
-        <div class="wo-state-title">Reload Wherefour Bridge Extension (v${escapeHtml(bridge.extensionVersion)} → v2.4.0)</div>
+        <div class="wo-state-title">Reload Wherefour Bridge Extension (v${escapeHtml(bridge.extensionVersion)} → v2.4.1)</div>
         <div class="wo-state-sub">Open <code>chrome://extensions</code>, click the <strong>↻ Reload</strong> icon on <strong>Wherefour Bridge</strong>, then reload this tab once to enable results POSTing.</div>
       `;
       bodyEl.appendChild(box);

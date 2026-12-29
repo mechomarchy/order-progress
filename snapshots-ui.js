@@ -6,9 +6,9 @@
 // - Strictly read-only viewer: NEVER overwrites or populates the live front page
 // ==========================================================================
 
-import { MAX_SNAPSHOTS, getLocalDayKey, summarizeSnapshot } from './data.js?v=10';
-import { renderOrderBoardSnapshotPane } from './order-board-ui.js?v=10';
-import { renderMixedPalletsSnapshotPane } from './mixed-pallets-ui.js?v=10';
+import { MAX_SNAPSHOTS, getLocalDayKey, summarizeSnapshot } from './data.js?v=11';
+import { renderOrderBoardSnapshotPane } from './order-board-ui.js?v=11';
+import { renderMixedPalletsSnapshotPane } from './mixed-pallets-ui.js?v=11';
 
 function escapeHtml(str) {
   return String(str)
