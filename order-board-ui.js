@@ -8,11 +8,11 @@ import {
   normalizeObCategory,
   normalizeObItem,
   uid,
-} from './data.js?v=9';
+} from './data.js?v=10';
 import {
   getDefaultOrderSlotForItem,
   sortObCategoryItemsByPo,
-} from './po-sort.js?v=9';
+} from './po-sort.js?v=10';
 
 // ---------- Shared SVG Builders ----------
 export function createTallySvg(count) {

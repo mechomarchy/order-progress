@@ -17,7 +17,7 @@ const BRIDGE_SOURCE_EXT = 'wherefour-bridge-ext';
 const WF_DEFAULT_ORIGIN = 'https://authenticgourmet.wherefour.com';
 const PANEL_COLLAPSED_KEY = 'order-pallets:wo-panel-collapsed:v1';
 const MIN_WO_EXT_MAJOR = 2;
-const MIN_WO_EXT_MINOR = 3;
+const MIN_WO_EXT_MINOR = 4;
 
 let bridgeReqCounter = 0;
 
@@ -367,7 +367,7 @@ function createSandboxMockTransport() {
   return {
     isMock: true,
     connected: true,
-    extensionVersion: '2.3.0',
+    extensionVersion: '2.4.0',
     ping() {},
     async pullWorkOrders() {
       await new Promise((r) => setTimeout(r, 40));
@@ -442,6 +442,7 @@ export function createWorkOrdersController(ctx) {
   let hasLoadedOnce = false;
   let lastSyncedAt = 0;
   let lastError = '';
+  let submitError = '';
   let progressText = '';
 
   let isPanelCollapsed = (() => {
@@ -551,7 +552,7 @@ export function createWorkOrdersController(ctx) {
       } else if (!supportsWorkOrdersVersion(bridge.extensionVersion)) {
         bridgeStatusEl.classList.add('is-warn');
         bridgeStatusEl.textContent = `Reload Ext (v${bridge.extensionVersion})`;
-        bridgeStatusEl.title = 'Open chrome://extensions and click Reload on Wherefour Bridge to activate v2.3+';
+        bridgeStatusEl.title = 'Open chrome://extensions and click Reload on Wherefour Bridge to activate v2.4+';
       } else if (lastError.includes('NOT_LOGGED_IN')) {
         bridgeStatusEl.classList.add('is-warn');
         bridgeStatusEl.textContent = 'Sign In';
@@ -962,8 +963,8 @@ export function createWorkOrdersController(ctx) {
       const box = document.createElement('div');
       box.className = 'wo-state-banner is-warn';
       box.innerHTML = `
-        <div class="wo-state-title">Reload Wherefour Bridge Extension (v${escapeHtml(bridge.extensionVersion)} → v2.3.0)</div>
-        <div class="wo-state-sub">Open <code>chrome://extensions</code>, click the <strong>↻ Reload</strong> icon on <strong>Wherefour Bridge</strong>, then reload this tab once.</div>
+        <div class="wo-state-title">Reload Wherefour Bridge Extension (v${escapeHtml(bridge.extensionVersion)} → v2.4.0)</div>
+        <div class="wo-state-sub">Open <code>chrome://extensions</code>, click the <strong>↻ Reload</strong> icon on <strong>Wherefour Bridge</strong>, then reload this tab once to enable results POSTing.</div>
       `;
       bodyEl.appendChild(box);
       return;
@@ -1003,6 +1004,20 @@ export function createWorkOrdersController(ctx) {
       empty.textContent = 'No open or pending Work Orders in Wherefour — all caught up!';
       bodyEl.appendChild(empty);
       return;
+    }
+
+    if (submitError) {
+      const errBanner = document.createElement('div');
+      errBanner.className = 'wo-submit-error';
+      errBanner.innerHTML = `
+        <span>${escapeHtml(submitError)}</span>
+        <button type="button" class="wo-submit-error-close" aria-label="Dismiss error">&times;</button>
+      `;
+      errBanner.querySelector('.wo-submit-error-close').addEventListener('click', () => {
+        submitError = '';
+        render();
+      });
+      bodyEl.appendChild(errBanner);
     }
 
     const cardsWrap = document.createElement('div');
@@ -1056,6 +1071,7 @@ export function createWorkOrdersController(ctx) {
     }
 
     const stepKey = `${wo.wo_id}:${step.step_id}`;
+    submitError = '';
     submittingStepKey = stepKey;
     render();
 
@@ -1080,15 +1096,17 @@ export function createWorkOrdersController(ctx) {
       animateCollapseAndApply(stepKey, updatedWo, msg);
     } catch (err) {
       submittingStepKey = null;
+      submitError = err?.message || 'Failed to record results in Wherefour';
       render();
       if (ctx.showToast) {
-        ctx.showToast(err?.message || 'Failed to record results in Wherefour', false);
+        ctx.showToast(submitError, false);
       }
     }
   }
 
   async function handleAutoCompleteSubmit(wo, step) {
     const stepKey = `${wo.wo_id}:${step.step_id}`;
+    submitError = '';
     submittingStepKey = stepKey;
     render();
 
@@ -1109,9 +1127,10 @@ export function createWorkOrdersController(ctx) {
       animateCollapseAndApply(stepKey, updatedWo, msg);
     } catch (err) {
       submittingStepKey = null;
+      submitError = err?.message || 'Failed to auto-complete step in Wherefour';
       render();
       if (ctx.showToast) {
-        ctx.showToast(err?.message || 'Failed to auto-complete step in Wherefour', false);
+        ctx.showToast(submitError, false);
       }
     }
   }
